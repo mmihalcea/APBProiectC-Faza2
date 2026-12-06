@@ -2,8 +2,9 @@
 
 Robot clasic UiPath, Cross-platform, expresii C#. Lucreaza doar prin API-ul hub-ului
 (`GET`/`POST` HTTP), fara automatizarea interfetei. Vezi "01 Ghid student" si
-"05 UiPath - fazele 2 si 3" pentru regulile comune si "04 Proiect C - Aprovizionare si
-stocuri" pentru enuntul complet (C-R01..C-R14).
+"05 UiPath - fazele 2 si 3" pentru regulile comune, "04 Proiect C - Aprovizionare si
+stocuri" pentru enuntul complet (C-R01..C-R14) si "02 Cereri de modificare - Faza 2"
+pentru CR-2 (C-R15).
 
 ## Versiunea Studio si pachetele
 
@@ -52,6 +53,7 @@ Rules/
   C_R10_R12_BuildAndCreateOrders.xaml       C-R10: construieste si creeaza comanda unui furnizor; C-R12: esec 500x3
   C_R13_RecordDecision.xaml                 C-R13: POST /replenishment-decisions
   C_R14_SendNotification.xaml               C-R14: POST /notifications (po_created / replenishment_review / stockout_risk)
+  C_R15_OrderValueReview.xaml                CR-2: C-R15, limita de valoare pe comanda
 ```
 
 ### Fluxul din `Main.xaml`
@@ -66,13 +68,17 @@ Rules/
    (`spentByCostCenter`) se actualizeaza imediat (secvential, in ordinea canonica, cum cere
    C-R09), iar liniile candidate se adauga la `linesBySupplier[supplier_id]`. Nu se scrie
    nimic inca pe hub.
-5. **Bucla 2** (pe furnizorii cu linii candidate): `C_R10_R12_BuildAndCreateOrders.xaml`
+5. **Bucla 2** (pe furnizorii cu linii candidate): mai intai se calculeaza valoarea comenzii
+   (suma `total_cost_ron` a liniilor ei) si se verifica CR-2/C-R15 (`max_order_value_ron`
+   din `GET /config`). Daca valoarea trece strict peste limita, comanda nu se trimite deloc
+   (nu se apeleaza `POST /purchase-orders`); altfel, `C_R10_R12_BuildAndCreateOrders.xaml`
    construieste si trimite `POST /purchase-orders` (liniile sortate dupa `sku`, cheia
    `{supplier_id}:po`). Daca toate cele 3 incercari au dat 500 (C-R12): furnizorul nu
    primeste `po_created`. Altfel: `po_created` o singura data per comanda.
-6. **Bucla 3** (pe articole, in ordinea canonica): rezultatul final — `ORDER_CREATED` daca
-   furnizorul a creat comanda, `MANUAL_REVIEW`/`PO_CREATION_FAILED` daca C-R12 a picat;
-   altfel rezultatul deja stabilit de `ProcessItem` (`NO_ACTION`,
+6. **Bucla 3** (pe articole, in ordinea canonica): rezultatul final — `MANUAL_REVIEW` /
+   `ORDER_VALUE_REVIEW` daca CR-2/C-R15 a retinut comanda furnizorului; altfel
+   `ORDER_CREATED` daca furnizorul a creat comanda, `MANUAL_REVIEW`/`PO_CREATION_FAILED`
+   daca C-R12 a picat; altfel rezultatul deja stabilit de `ProcessItem` (`NO_ACTION`,
    `MANUAL_REVIEW`/`NO_ELIGIBLE_SUPPLIER`, `PRICE_INCREASE_REVIEW` si/sau
    `BUDGET_EXCEEDED`). Inregistreaza decizia (C-R13) si, pentru `MANUAL_REVIEW` final,
    trimite notificarile de revizuire (C-R14: `replenishment_review` catre
@@ -97,6 +103,7 @@ Rules/
 | C-R12 | `Rules/C_R10_R12_BuildAndCreateOrders.xaml` |
 | C-R13 | `Rules/C_R13_RecordDecision.xaml` |
 | C-R14 | `Rules/C_R14_SendNotification.xaml` + `Main.xaml` (declansarea per eveniment) |
+| CR-2 (C-R15) | `Rules/C_R15_OrderValueReview.xaml` + `Main.xaml` (calculul valorii comenzii, inainte de C-R10/C-R12) |
 | Politica de reincercare | `HubRequest.xaml` (nemodificat fata de sablon) |
 
 Nu exista niciun `Invoke Code`, coded workflow sau alt cod in afara workflow-urilor UiPath:
@@ -127,6 +134,37 @@ Nu exista niciun `Invoke Code`, coded workflow sau alt cod in afara workflow-uri
 - **Notificare imposibil de trimis.** Daca `POST /notifications` esueaza (500 x3 sau alt
   rezultat al politicii), notificarea e sarita si logata, robotul continua — enuntul spune
   explicit ca notarea nu o mai asteapta.
+
+## CR-2: limita de valoare pe comanda (C-R15)
+
+Cererea de modificare "02 Cereri de modificare - Faza 2" adauga, pentru Proiectul C,
+regula **C-R15, ORDER_VALUE_REVIEW** (clasa `MANUAL_REVIEW`): auditul cere aprobarea
+directorului pentru orice comanda peste `max_order_value_ron` (sir zecimal din
+`GET /config`; cheie lipsa sau `null` = fara limita, deci fara nicio schimbare de
+comportament).
+
+- Se decid articolele ca inainte (C-R01..C-R09), apoi se grupeaza pe furnizor articolele
+  `ORDER_CREATED` (C-R10), exact ca pana acum.
+- Pentru fiecare furnizor, **inainte** de `POST /purchase-orders`, `Main.xaml` calculeaza
+  valoarea comenzii ca suma `total_cost_ron` (deja rotunjite, in RON) a liniilor ei si o
+  verifica prin `Rules/C_R15_OrderValueReview.xaml` (comparatie stricta: `valoare > limita`;
+  egalul lasa comanda sa se creeze).
+- Daca valoarea trece strict peste limita: comanda **nu se trimite deloc**
+  (`POST /purchase-orders` nu se apeleaza), furnizorul nu primeste `po_created`, iar fiecare
+  articol al ei devine `MANUAL_REVIEW` cu **doar** codul `ORDER_VALUE_REVIEW` (decizia
+  pastreaza campurile ofertei alese, cu `po_number` null).
+- `spent` nu se modifica: banii articolelor retinute raman consumati din buget (ca si cand
+  comanda ar fi fost trimisa), exact cum cere enuntul ("Banii raman in spent"), pentru ca
+  bugetul a fost deja actualizat in prima bucla, la momentul deciziei `ORDER_CREATED`
+  tentative, inainte de a se afla ca comanda va fi retinuta.
+- O comanda retinuta de C-R15 nu e `PO_CREATION_FAILED` (nu s-a facut niciun apel HTTP), nici
+  dupa o repornire: la o repornire, `max_order_value_ron` si valoarea comenzii se recalculeaza
+  identic din datele de pe hub, deci decizia e determinista si nu necesita nicio stare locala.
+- Notificarile raman cele standard pentru `MANUAL_REVIEW` final (`replenishment_review` catre
+  `PROCUREMENT_MANAGER`, plus `stockout_risk` catre `WAREHOUSE_MANAGER` la criticitate `A`);
+  nu exista o notificare separata pentru C-R15.
+- **Testare**: `python bpa_runner.py --project C --suite change-request --change-request CR-2`
+  (din `Instrumente/Instrumente`), cu solutia dupa `--` sau cu `--manual`.
 
 ## Logul unei rulari publice
 

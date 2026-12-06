@@ -66,6 +66,7 @@
       <Variable x:TypeArguments="x:String" Name="priceIncreaseReviewPct" />
       <Variable x:TypeArguments="njl:JToken" Name="maxLeadTimeDays" />
       <Variable x:TypeArguments="njl:JToken" Name="notificationRecipients" />
+      <Variable x:TypeArguments="x:String" Name="maxOrderValueRon" />
       <Variable x:TypeArguments="scg:Dictionary(x:String, x:Decimal)" Name="budgetByCostCenter" />
       <Variable x:TypeArguments="scg:Dictionary(x:String, x:Decimal)" Name="spentByCostCenter" />
       <Variable x:TypeArguments="scg:Dictionary(x:String, njl:JObject)" Name="decisionsBySku" />
@@ -73,6 +74,7 @@
       <Variable x:TypeArguments="scg:Dictionary(x:String, njl:JArray)" Name="linesBySupplier" />
       <Variable x:TypeArguments="scg:Dictionary(x:String, x:String)" Name="poNumberBySupplier" />
       <Variable x:TypeArguments="scg:Dictionary(x:String, x:Boolean)" Name="poCreationFailedBySupplier" />
+      <Variable x:TypeArguments="scg:Dictionary(x:String, x:Boolean)" Name="orderValueExceededBySupplier" />
       <Variable x:TypeArguments="njl:JArray" Name="reportItems" />
     </Sequence.Variables>
     <sap:WorkflowViewStateService.ViewState>
@@ -265,6 +267,18 @@
       <Assign.Value>
         <InArgument x:TypeArguments="njl:JToken">
           <CSharpValue x:TypeArguments="njl:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_43">config["notification_recipients"]</CSharpValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="CR-2 (C-R15): max_order_value_ron (null/absent = fara limita)" sap2010:WorkflowViewState.IdRef="Assign_70">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:String">
+          <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_108">maxOrderValueRon</CSharpReference>
+        </OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String">
+          <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_180">config["max_order_value_ron"] == null ? null : config.Value&lt;string&gt;("max_order_value_ron")</CSharpValue>
         </InArgument>
       </Assign.Value>
     </Assign>
@@ -728,6 +742,18 @@
         </InArgument>
       </Assign.Value>
     </Assign>
+    <Assign DisplayName="CR-2 (C-R15): orderValueExceededBySupplier (gol)" sap2010:WorkflowViewState.IdRef="Assign_71">
+      <Assign.To>
+        <OutArgument x:TypeArguments="scg:Dictionary(x:String, x:Boolean)">
+          <CSharpReference x:TypeArguments="scg:Dictionary(x:String, x:Boolean)" sap2010:WorkflowViewState.IdRef="CSharpReference`1_109">orderValueExceededBySupplier</CSharpReference>
+        </OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="scg:Dictionary(x:String, x:Boolean)">
+          <CSharpValue x:TypeArguments="scg:Dictionary(x:String, x:Boolean)" sap2010:WorkflowViewState.IdRef="CSharpValue`1_181">new Dictionary&lt;string, bool&gt;()</CSharpValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
     <Assign DisplayName="reportItems (gol)" sap2010:WorkflowViewState.IdRef="Assign_43">
       <Assign.To>
         <OutArgument x:TypeArguments="njl:JArray">
@@ -992,115 +1018,198 @@
                 </Variable.Default>
               </Variable>
               <Variable x:TypeArguments="x:String" Name="supplierEmail" />
+              <Variable x:TypeArguments="x:Decimal" Default="0" Name="orderValueRon" />
+              <Variable x:TypeArguments="x:Boolean" Default="False" Name="orderValueExceeded" />
             </Sequence.Variables>
-            <ui:InvokeWorkflowFile ArgumentsVariable="{x:Null}" DisplayName="C-R10/C-R12: comanda" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_14" UnSafe="False" WorkflowFileName="Rules\C_R10_R12_BuildAndCreateOrders.xaml">
+            <Assign DisplayName="CR-2 (C-R15): valoarea comenzii = suma total_cost_ron a liniilor ei" sap2010:WorkflowViewState.IdRef="Assign_72">
+              <Assign.To>
+                <OutArgument x:TypeArguments="x:Decimal">
+                  <CSharpReference x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpReference`1_110">orderValueRon</CSharpReference>
+                </OutArgument>
+              </Assign.To>
+              <Assign.Value>
+                <InArgument x:TypeArguments="x:Decimal">
+                  <CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_182">linesBySupplier[supplierIdKey].OfType&lt;JObject&gt;().Sum(l =&gt; decimal.Parse(decisionsBySku[l.Value&lt;string&gt;("sku")].Value&lt;string&gt;("total_cost_ron"), CultureInfo.InvariantCulture))</CSharpValue>
+                </InArgument>
+              </Assign.Value>
+            </Assign>
+            <ui:InvokeWorkflowFile ArgumentsVariable="{x:Null}" DisplayName="CR-2 (C-R15): limita de valoare pe comanda" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_20" UnSafe="False" WorkflowFileName="Rules\C_R15_OrderValueReview.xaml">
               <ui:InvokeWorkflowFile.Arguments>
-                <InArgument x:TypeArguments="x:String" x:Key="in_BaseUrl">
-                  <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_122">baseUrl</CSharpValue>
+                <InArgument x:TypeArguments="x:Decimal" x:Key="in_OrderValueRon">
+                  <CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_183">orderValueRon</CSharpValue>
                 </InArgument>
-                <InArgument x:TypeArguments="x:String" x:Key="in_SupplierId">
-                  <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_123">supplierIdKey</CSharpValue>
+                <InArgument x:TypeArguments="x:String" x:Key="in_MaxOrderValueRon">
+                  <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_184">maxOrderValueRon</CSharpValue>
                 </InArgument>
-                <InArgument x:TypeArguments="njl:JArray" x:Key="in_Lines">
-                  <CSharpValue x:TypeArguments="njl:JArray" sap2010:WorkflowViewState.IdRef="CSharpValue`1_124">linesBySupplier[supplierIdKey]</CSharpValue>
-                </InArgument>
-                <OutArgument x:TypeArguments="x:String" x:Key="out_PoNumber">
-                  <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_85">poNumber</CSharpReference>
-                </OutArgument>
-                <OutArgument x:TypeArguments="x:Boolean" x:Key="out_PoCreationFailed">
-                  <CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_86">poCreationFailed</CSharpReference>
-                </OutArgument>
-                <OutArgument x:TypeArguments="x:Boolean" x:Key="out_FatalError">
-                  <CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_87">poFatalError</CSharpReference>
-                </OutArgument>
-                <OutArgument x:TypeArguments="x:String" x:Key="out_FatalMessage">
-                  <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_88">poFatalMessage</CSharpReference>
+                <OutArgument x:TypeArguments="x:Boolean" x:Key="out_Exceeded">
+                  <CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_111">orderValueExceeded</CSharpReference>
                 </OutArgument>
               </ui:InvokeWorkflowFile.Arguments>
             </ui:InvokeWorkflowFile>
-            <If DisplayName="Eroare fatala la creare comanda?" sap2010:WorkflowViewState.IdRef="If_14">
-              <If.Condition>
-                <InArgument x:TypeArguments="x:Boolean">
-                  <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_125">poFatalError</CSharpValue>
-                </InArgument>
-              </If.Condition>
-              <If.Then>
-                <Sequence DisplayName="Then: opresc robotul" sap2010:WorkflowViewState.IdRef="Sequence_22">
-                  <Throw DisplayName="Opresc robotul: creare comanda" sap2010:WorkflowViewState.IdRef="Throw_10">
-                    <InArgument x:TypeArguments="s:Exception">
-                      <CSharpValue x:TypeArguments="s:Exception" sap2010:WorkflowViewState.IdRef="CSharpValue`1_126">new Exception(poFatalMessage)</CSharpValue>
-                    </InArgument>
-                  </Throw>
-                </Sequence>
-              </If.Then>
-            </If>
-            <Assign DisplayName="poNumberBySupplier[supplierIdKey] = poNumber" sap2010:WorkflowViewState.IdRef="Assign_53">
-              <Assign.To>
-                <OutArgument x:TypeArguments="x:String">
-                  <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_89">poNumberBySupplier[supplierIdKey]</CSharpReference>
-                </OutArgument>
-              </Assign.To>
-              <Assign.Value>
-                <InArgument x:TypeArguments="x:String">
-                  <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_127">poNumber</CSharpValue>
-                </InArgument>
-              </Assign.Value>
-            </Assign>
-            <Assign DisplayName="poCreationFailedBySupplier[supplierIdKey] = poCreationFailed" sap2010:WorkflowViewState.IdRef="Assign_54">
+            <Assign DisplayName="orderValueExceededBySupplier[supplierIdKey] = orderValueExceeded" sap2010:WorkflowViewState.IdRef="Assign_73">
               <Assign.To>
                 <OutArgument x:TypeArguments="x:Boolean">
-                  <CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_90">poCreationFailedBySupplier[supplierIdKey]</CSharpReference>
+                  <CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_112">orderValueExceededBySupplier[supplierIdKey]</CSharpReference>
                 </OutArgument>
               </Assign.To>
               <Assign.Value>
                 <InArgument x:TypeArguments="x:Boolean">
-                  <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_128">poCreationFailed</CSharpValue>
+                  <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_185">orderValueExceeded</CSharpValue>
                 </InArgument>
               </Assign.Value>
             </Assign>
-            <If DisplayName="Comanda a fost creata (po_created)?" sap2010:WorkflowViewState.IdRef="If_15">
+            <If DisplayName="CR-2 (C-R15): comanda retinuta (valoare peste limita)?" sap2010:WorkflowViewState.IdRef="If_21">
               <If.Condition>
                 <InArgument x:TypeArguments="x:Boolean">
-                  <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_129">!poCreationFailed</CSharpValue>
+                  <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_186">orderValueExceeded</CSharpValue>
                 </InArgument>
               </If.Condition>
               <If.Then>
-                <Sequence DisplayName="Then: notifica furnizorul" sap2010:WorkflowViewState.IdRef="Sequence_23">
-                  <Assign DisplayName="supplierEmail" sap2010:WorkflowViewState.IdRef="Assign_55">
+                <Sequence DisplayName="Then: nu se trimite POST /purchase-orders" sap2010:WorkflowViewState.IdRef="Sequence_32">
+                  <ui:LogMessage DisplayName="Log: ORDER_VALUE_REVIEW" Level="Warn" sap2010:WorkflowViewState.IdRef="LogMessage_5">
+                    <ui:LogMessage.Message>
+                      <InArgument x:TypeArguments="x:Object">
+                        <CSharpValue x:TypeArguments="x:Object" sap2010:WorkflowViewState.IdRef="CSharpValue`1_187">"ORDER_VALUE_REVIEW (CR-2/C-R15) pentru furnizorul " + supplierIdKey + ": valoare " + orderValueRon.ToString("0.00", CultureInfo.InvariantCulture) + " RON peste limita " + maxOrderValueRon + " RON; comanda nu se trimite."</CSharpValue>
+                      </InArgument>
+                    </ui:LogMessage.Message>
+                  </ui:LogMessage>
+                  <Assign DisplayName="poNumberBySupplier[supplierIdKey] = null" sap2010:WorkflowViewState.IdRef="Assign_74">
                     <Assign.To>
                       <OutArgument x:TypeArguments="x:String">
-                        <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_91">supplierEmail</CSharpReference>
+                        <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_113">poNumberBySupplier[supplierIdKey]</CSharpReference>
                       </OutArgument>
                     </Assign.To>
                     <Assign.Value>
                       <InArgument x:TypeArguments="x:String">
-                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_130">suppliersArr.OfType&lt;JObject&gt;().First(s =&gt; s.Value&lt;string&gt;("supplier_id") == supplierIdKey).Value&lt;string&gt;("email")</CSharpValue>
+                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_188">null</CSharpValue>
                       </InArgument>
                     </Assign.Value>
                   </Assign>
-                  <ui:InvokeWorkflowFile ArgumentsVariable="{x:Null}" DisplayName="C-R14: po_created" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_15" UnSafe="False" WorkflowFileName="Rules\C_R14_SendNotification.xaml">
-                    <ui:InvokeWorkflowFile.Arguments>
-                      <InArgument x:TypeArguments="x:String" x:Key="in_BaseUrl">
-                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_131">baseUrl</CSharpValue>
-                      </InArgument>
-                      <InArgument x:TypeArguments="x:String" x:Key="in_Template">po_created</InArgument>
-                      <InArgument x:TypeArguments="x:String" x:Key="in_RecipientRole">SUPPLIER</InArgument>
-                      <InArgument x:TypeArguments="x:String" x:Key="in_Recipient">
-                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_132">supplierEmail</CSharpValue>
-                      </InArgument>
-                      <InArgument x:TypeArguments="x:String" x:Key="in_PoNumber">
-                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_133">poNumber</CSharpValue>
-                      </InArgument>
-                      <InArgument x:TypeArguments="x:String" x:Key="in_Sku">
-                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_134">null</CSharpValue>
-                      </InArgument>
-                      <InArgument x:TypeArguments="x:String" x:Key="in_IdempotencyKey">
-                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_135">poNumber + ":po_created"</CSharpValue>
-                      </InArgument>
-                    </ui:InvokeWorkflowFile.Arguments>
-                  </ui:InvokeWorkflowFile>
+                  <Assign DisplayName="poCreationFailedBySupplier[supplierIdKey] = False (nu e C-R12)" sap2010:WorkflowViewState.IdRef="Assign_75">
+                    <Assign.To>
+                      <OutArgument x:TypeArguments="x:Boolean">
+                        <CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_114">poCreationFailedBySupplier[supplierIdKey]</CSharpReference>
+                      </OutArgument>
+                    </Assign.To>
+                    <Assign.Value>
+                      <InArgument x:TypeArguments="x:Boolean">False</InArgument>
+                    </Assign.Value>
+                  </Assign>
                 </Sequence>
               </If.Then>
+              <If.Else>
+                <Sequence DisplayName="Else: comanda se creeaza ca inainte" sap2010:WorkflowViewState.IdRef="Sequence_33">
+                  <ui:InvokeWorkflowFile ArgumentsVariable="{x:Null}" DisplayName="C-R10/C-R12: comanda" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_14" UnSafe="False" WorkflowFileName="Rules\C_R10_R12_BuildAndCreateOrders.xaml">
+                    <ui:InvokeWorkflowFile.Arguments>
+                      <InArgument x:TypeArguments="x:String" x:Key="in_BaseUrl">
+                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_122">baseUrl</CSharpValue>
+                      </InArgument>
+                      <InArgument x:TypeArguments="x:String" x:Key="in_SupplierId">
+                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_123">supplierIdKey</CSharpValue>
+                      </InArgument>
+                      <InArgument x:TypeArguments="njl:JArray" x:Key="in_Lines">
+                        <CSharpValue x:TypeArguments="njl:JArray" sap2010:WorkflowViewState.IdRef="CSharpValue`1_124">linesBySupplier[supplierIdKey]</CSharpValue>
+                      </InArgument>
+                      <OutArgument x:TypeArguments="x:String" x:Key="out_PoNumber">
+                        <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_85">poNumber</CSharpReference>
+                      </OutArgument>
+                      <OutArgument x:TypeArguments="x:Boolean" x:Key="out_PoCreationFailed">
+                        <CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_86">poCreationFailed</CSharpReference>
+                      </OutArgument>
+                      <OutArgument x:TypeArguments="x:Boolean" x:Key="out_FatalError">
+                        <CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_87">poFatalError</CSharpReference>
+                      </OutArgument>
+                      <OutArgument x:TypeArguments="x:String" x:Key="out_FatalMessage">
+                        <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_88">poFatalMessage</CSharpReference>
+                      </OutArgument>
+                    </ui:InvokeWorkflowFile.Arguments>
+                  </ui:InvokeWorkflowFile>
+                  <If DisplayName="Eroare fatala la creare comanda?" sap2010:WorkflowViewState.IdRef="If_14">
+                    <If.Condition>
+                      <InArgument x:TypeArguments="x:Boolean">
+                        <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_125">poFatalError</CSharpValue>
+                      </InArgument>
+                    </If.Condition>
+                    <If.Then>
+                      <Sequence DisplayName="Then: opresc robotul" sap2010:WorkflowViewState.IdRef="Sequence_22">
+                        <Throw DisplayName="Opresc robotul: creare comanda" sap2010:WorkflowViewState.IdRef="Throw_10">
+                          <InArgument x:TypeArguments="s:Exception">
+                            <CSharpValue x:TypeArguments="s:Exception" sap2010:WorkflowViewState.IdRef="CSharpValue`1_126">new Exception(poFatalMessage)</CSharpValue>
+                          </InArgument>
+                        </Throw>
+                      </Sequence>
+                    </If.Then>
+                  </If>
+                  <Assign DisplayName="poNumberBySupplier[supplierIdKey] = poNumber" sap2010:WorkflowViewState.IdRef="Assign_53">
+                    <Assign.To>
+                      <OutArgument x:TypeArguments="x:String">
+                        <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_89">poNumberBySupplier[supplierIdKey]</CSharpReference>
+                      </OutArgument>
+                    </Assign.To>
+                    <Assign.Value>
+                      <InArgument x:TypeArguments="x:String">
+                        <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_127">poNumber</CSharpValue>
+                      </InArgument>
+                    </Assign.Value>
+                  </Assign>
+                  <Assign DisplayName="poCreationFailedBySupplier[supplierIdKey] = poCreationFailed" sap2010:WorkflowViewState.IdRef="Assign_54">
+                    <Assign.To>
+                      <OutArgument x:TypeArguments="x:Boolean">
+                        <CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_90">poCreationFailedBySupplier[supplierIdKey]</CSharpReference>
+                      </OutArgument>
+                    </Assign.To>
+                    <Assign.Value>
+                      <InArgument x:TypeArguments="x:Boolean">
+                        <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_128">poCreationFailed</CSharpValue>
+                      </InArgument>
+                    </Assign.Value>
+                  </Assign>
+                  <If DisplayName="Comanda a fost creata (po_created)?" sap2010:WorkflowViewState.IdRef="If_15">
+                    <If.Condition>
+                      <InArgument x:TypeArguments="x:Boolean">
+                        <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_129">!poCreationFailed</CSharpValue>
+                      </InArgument>
+                    </If.Condition>
+                    <If.Then>
+                      <Sequence DisplayName="Then: notifica furnizorul" sap2010:WorkflowViewState.IdRef="Sequence_23">
+                        <Assign DisplayName="supplierEmail" sap2010:WorkflowViewState.IdRef="Assign_55">
+                          <Assign.To>
+                            <OutArgument x:TypeArguments="x:String">
+                              <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_91">supplierEmail</CSharpReference>
+                            </OutArgument>
+                          </Assign.To>
+                          <Assign.Value>
+                            <InArgument x:TypeArguments="x:String">
+                              <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_130">suppliersArr.OfType&lt;JObject&gt;().First(s =&gt; s.Value&lt;string&gt;("supplier_id") == supplierIdKey).Value&lt;string&gt;("email")</CSharpValue>
+                            </InArgument>
+                          </Assign.Value>
+                        </Assign>
+                        <ui:InvokeWorkflowFile ArgumentsVariable="{x:Null}" DisplayName="C-R14: po_created" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_15" UnSafe="False" WorkflowFileName="Rules\C_R14_SendNotification.xaml">
+                          <ui:InvokeWorkflowFile.Arguments>
+                            <InArgument x:TypeArguments="x:String" x:Key="in_BaseUrl">
+                              <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_131">baseUrl</CSharpValue>
+                            </InArgument>
+                            <InArgument x:TypeArguments="x:String" x:Key="in_Template">po_created</InArgument>
+                            <InArgument x:TypeArguments="x:String" x:Key="in_RecipientRole">SUPPLIER</InArgument>
+                            <InArgument x:TypeArguments="x:String" x:Key="in_Recipient">
+                              <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_132">supplierEmail</CSharpValue>
+                            </InArgument>
+                            <InArgument x:TypeArguments="x:String" x:Key="in_PoNumber">
+                              <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_133">poNumber</CSharpValue>
+                            </InArgument>
+                            <InArgument x:TypeArguments="x:String" x:Key="in_Sku">
+                              <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_134">null</CSharpValue>
+                            </InArgument>
+                            <InArgument x:TypeArguments="x:String" x:Key="in_IdempotencyKey">
+                              <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_135">poNumber + ":po_created"</CSharpValue>
+                            </InArgument>
+                          </ui:InvokeWorkflowFile.Arguments>
+                        </ui:InvokeWorkflowFile>
+                      </Sequence>
+                    </If.Then>
+                  </If>
+                </Sequence>
+              </If.Else>
             </If>
           </Sequence>
         </ActivityAction>
@@ -1169,7 +1278,54 @@
                 </InArgument>
               </If.Condition>
               <If.Then>
-                <Sequence DisplayName="Then: rezultatul depinde de C-R12" sap2010:WorkflowViewState.IdRef="Sequence_25">
+                <Sequence DisplayName="Then: rezultatul depinde de C-R15/C-R12" sap2010:WorkflowViewState.IdRef="Sequence_25">
+                  <If DisplayName="CR-2 (C-R15): comanda retinuta (valoare peste limita)?" sap2010:WorkflowViewState.IdRef="If_22">
+                    <If.Condition>
+                      <InArgument x:TypeArguments="x:Boolean">
+                        <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_189">orderValueExceededBySupplier[rec.Value&lt;string&gt;("supplier_id")]</CSharpValue>
+                      </InArgument>
+                    </If.Condition>
+                    <If.Then>
+                      <Sequence DisplayName="Then: MANUAL_REVIEW / ORDER_VALUE_REVIEW" sap2010:WorkflowViewState.IdRef="Sequence_34">
+                        <Assign DisplayName="finalOutcome" sap2010:WorkflowViewState.IdRef="Assign_76">
+                          <Assign.To>
+                            <OutArgument x:TypeArguments="x:String">
+                              <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_115">finalOutcome</CSharpReference>
+                            </OutArgument>
+                          </Assign.To>
+                          <Assign.Value>
+                            <InArgument x:TypeArguments="x:String">
+                              <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_190">"MANUAL_REVIEW"</CSharpValue>
+                            </InArgument>
+                          </Assign.Value>
+                        </Assign>
+                        <Assign DisplayName="finalReasonCodes" sap2010:WorkflowViewState.IdRef="Assign_77">
+                          <Assign.To>
+                            <OutArgument x:TypeArguments="s:String[]">
+                              <CSharpReference x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpReference`1_116">finalReasonCodes</CSharpReference>
+                            </OutArgument>
+                          </Assign.To>
+                          <Assign.Value>
+                            <InArgument x:TypeArguments="s:String[]">
+                              <CSharpValue x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpValue`1_191">new string[] { "ORDER_VALUE_REVIEW" }</CSharpValue>
+                            </InArgument>
+                          </Assign.Value>
+                        </Assign>
+                        <Assign DisplayName="finalPoNumber = null" sap2010:WorkflowViewState.IdRef="Assign_78">
+                          <Assign.To>
+                            <OutArgument x:TypeArguments="x:String">
+                              <CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_117">finalPoNumber</CSharpReference>
+                            </OutArgument>
+                          </Assign.To>
+                          <Assign.Value>
+                            <InArgument x:TypeArguments="x:String">
+                              <CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_192">null</CSharpValue>
+                            </InArgument>
+                          </Assign.Value>
+                        </Assign>
+                      </Sequence>
+                    </If.Then>
+                    <If.Else>
                   <If DisplayName="Furnizorul a picat crearea comenzii (C-R12)?" sap2010:WorkflowViewState.IdRef="If_17">
                     <If.Condition>
                       <InArgument x:TypeArguments="x:Boolean">
@@ -1255,6 +1411,8 @@
                           </Assign.Value>
                         </Assign>
                       </Sequence>
+                    </If.Else>
+                  </If>
                     </If.Else>
                   </If>
                 </Sequence>

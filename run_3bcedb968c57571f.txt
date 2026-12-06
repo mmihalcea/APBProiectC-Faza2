@@ -1,0 +1,36 @@
+$ C:\Users\Marius\AppData\Roaming\npm\uip.CMD rpa run --file-path Main.xaml --project-dir D:\Projects\master\apb-faza2\ProiectC-Faza2 --input-arguments in_BaseUrl=https://apb.majordom.tech/r/yXGbVRz_TcBQ7cos4ZJwPg
+[Information] Validating Main.xaml and what it invokes (11 file(s) reachable from the target)...
+[Information] Building for execution...
+[Information] Starting execution...
+[Information] ProiectC-Faza2 execution started
+[Information] Pornesc pe https://apb.majordom.tech/r/yXGbVRz_TcBQ7cos4ZJwPg
+[Information] Data de lucru 2027-01-11 (Monday); context {"run_id":"run_3bcedb968c57571f","project":"C","suite":"change-request","business_date":"2027-01-11","spec_version":"1.2.1","status":"open"}
+[Information] Configuratia: {"currency":"RON","horizon_days":30,"price_increase_review_pct":"15.00","max_lead_time_days":{"A":7,"B":14,"C":30},"notification_recipients":{"PROCUREMENT_MANAGER":"achizitii@example.com","WAREHOUSE_MANAGER":"depozit@example.com"},"max_order_value_ron":"8000.00"}
+[Warning] ORDER_VALUE_REVIEW (CR-2/C-R15) pentru furnizorul SUP-910010: valoare 9000.00 RON peste limita 8000.00 RON; comanda nu se trimite.
+[Warning] ORDER_VALUE_REVIEW (CR-2/C-R15) pentru furnizorul SUP-578811: valoare 8000.01 RON peste limita 8000.00 RON; comanda nu se trimite.
+[Warning] ORDER_VALUE_REVIEW (CR-2/C-R15) pentru furnizorul SUP-856811: valoare 8500.00 RON peste limita 8000.00 RON; comanda nu se trimite.
+[Warning] Reincercare 2/3 dupa status 500 (1 s): POST https://apb.majordom.tech/r/yXGbVRz_TcBQ7cos4ZJwPg/purchase-orders
+[Warning] Reincercare 3/3 dupa status 500 (1 s): POST https://apb.majordom.tech/r/yXGbVRz_TcBQ7cos4ZJwPg/purchase-orders
+[Warning] Apel esuat dupa 3 incercari (ultimul status 500): POST https://apb.majordom.tech/r/yXGbVRz_TcBQ7cos4ZJwPg/purchase-orders
+[Warning] PO_CREATION_FAILED (C-R12) pentru furnizorul SUP-910011: 500 la toate cele 3 incercari.
+[Warning] ORDER_VALUE_REVIEW (CR-2/C-R15) pentru furnizorul SUP-190010: valoare 8000.01 RON peste limita 8000.00 RON; comanda nu se trimite.
+[Warning] ORDER_VALUE_REVIEW (CR-2/C-R15) pentru furnizorul SUP-578812: valoare 8001.00 RON peste limita 8000.00 RON; comanda nu se trimite.
+[Information] Rularea s-a terminat cu succes.
+[Information] ProiectC-Faza2 execution ended in: 00:00:09
+{
+  "Result": "Success",
+  "Code": "Run",
+  "Data": {
+    "output": "{}",
+    "hasErrors": false,
+    "errorMessage": null,
+    "profiling": null,
+    "debugState": null,
+    "debugDetails": null,
+    "errorScope": null,
+    "robotRefusal": null
+  }
+}
+The solution exited with code 0 after 22.5s.
+Run run_3bcedb968c57571f  project C  suite change-request CR-2
+TOTAL 4.00 / 4.00  (100.0%)
