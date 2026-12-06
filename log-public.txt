@@ -1,0 +1,59 @@
+Run run_2eaf6b3ff75d7d6e: project C, suite public, business date 2026-11-16, 12 scenario(s).
+BASE_URL = https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ
+$ C:\Users\Marius\AppData\Roaming\npm\uip.CMD rpa run --file-path Main.xaml --project-dir D:\Projects\master\apb-faza2\ProiectC-Faza2 --input-arguments in_BaseUrl=https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ
+No updates found.
+[Information] Validating Main.xaml and what it invokes (10 file(s) reachable from the target)...
+[Information] Building for execution...
+[Information] Starting execution...
+[Information] ProiectC-Faza2 execution started
+[Information] Pornesc pe https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ
+[Information] Data de lucru 2026-11-16 (Monday); context {"run_id":"run_2eaf6b3ff75d7d6e","project":"C","suite":"public","business_date":"2026-11-16","spec_version":"1.2.1","status":"open"}
+[Information] Configuratia: {"currency":"RON","horizon_days":30,"price_increase_review_pct":"15.00","max_lead_time_days":{"A":7,"B":14,"C":30},"notification_recipients":{"PROCUREMENT_MANAGER":"achizitii@example.com","WAREHOUSE_MANAGER":"depozit@example.com"}}
+[Warning] Reincercare 2/3 dupa status 503 (1 s): GET https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ/offers?sku=SKU-838111
+[Warning] Reincercare 2/3 dupa status 500 (1 s): POST https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ/purchase-orders
+[Warning] Reincercare 3/3 dupa status 500 (1 s): POST https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ/purchase-orders
+[Warning] Apel esuat dupa 3 incercari (ultimul status 500): POST https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ/purchase-orders
+[Warning] PO_CREATION_FAILED (C-R12) pentru furnizorul SUP-967210: 500 la toate cele 3 incercari.
+[Warning] Reincercare 2/3 dupa status 503 (1 s): POST https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ/purchase-orders
+[Warning] Reincercare dupa 429 (asteptarea 1/10, 1 s): POST https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ/notifications
+[Warning] Reincercare 2/3 dupa status 503 (1 s): POST https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ/replenishment-decisions
+[Warning] Reincercare 2/3 dupa status 500 (1 s): POST https://apb.majordom.tech/r/RYZZd9gHEnmlQZ9WuNOBxQ/notifications
+[Information] Rularea s-a terminat cu succes.
+[Information] ProiectC-Faza2 execution ended in: 00:00:19
+{
+  "Result": "Success",
+  "Code": "Run",
+  "Data": {
+    "output": "{}",
+    "hasErrors": false,
+    "errorMessage": null,
+    "profiling": null,
+    "debugState": null,
+    "debugDetails": null,
+    "errorScope": null,
+    "robotRefusal": null
+  }
+}
+The solution exited with code 0 after 45.1s.
+Run run_2eaf6b3ff75d7d6e  project C  suite public  seed 1  business date 2026-11-16
+TOTAL 12.00 / 12.00  (100.0%)
+
+Category           Score     Max  Scenarios
+rules               8.00    8.00          8
+combined            1.00    1.00          1
+variations          1.00    1.00          1
+robustness          2.00    2.00          2
+
+Scenario  Category           Score     Max  Title
+C-P01     rules               1.00    1.00  The reorder point decides; discontinued items are never ordered
+C-P02     rules               1.00    1.00  Order quantity from pack size, minimum order quantity and price tiers
+C-P03     rules               1.00    1.00  Open purchase orders, the horizon and an order left by an earlier run
+C-P04     rules               1.00    1.00  Only eligible offers compete
+C-P05     rules               1.00    1.00  Cheapest total in RON, then lead time, then on-time rate
+C-P06     rules               1.00    1.00  Price increase review
+C-P07     rules               1.00    1.00  Budget per cost center, consumed in canonical order
+C-P08     rules               1.00    1.00  One purchase order per supplier, lines sorted by sku
+C-P09     variations          1.00    1.00  Missing records, negative positions and offer windows
+C-P10     combined            1.00    1.00  Outcome precedence and the notification matrix
+C-P11     robustness          1.00    1.00  Transient failures are retried without duplicates
+C-P12     robustness          1.00    1.00  A purchase order that cannot be created

@@ -1,0 +1,87 @@
+<Activity mc:Ignorable="sap sap2010" x:Class="C_R08_R09_PriceAndBudget" sap2010:ExpressionActivityEditor.ExpressionActivityEditor="C#" sap2010:WorkflowViewState.IdRef="ActivityBuilder_1"
+xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+xmlns:jn="clr-namespace:Newtonsoft.Json.Linq;assembly=Newtonsoft.Json"
+xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+xmlns:s="clr-namespace:System;assembly=System.Private.CoreLib"
+xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+xmlns:sco="clr-namespace:System.Collections.ObjectModel;assembly=mscorlib"
+xmlns:ui="http://schemas.uipath.com/workflow/activities"
+xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    Se evalueaza AMBELE, dupa alegerea ofertei (enunt: "dupa alegerea ofertei se evalueaza si C-R08, si C-R09;
+    daca ambele esueaza, decizia are ambele coduri").
+    C-R08: last_purchase_price_ron nu este null SI unit_price*rate > last_purchase_price_ron*(1+price_increase_review_pct/100),
+      calculat exact, fara rotunjire -> PRICE_INCREASE_REVIEW.
+    C-R09: spent + total_cost_ron > budget_ron (centrul de cost al articolului) -> BUDGET_EXCEEDED.
+    Nu modifica spent aici: Main/orchestratorul adauga total_cost_ron la spent doar daca rezultatul final e ORDER_CREATED.
+  -->
+  <x:Members>
+    <x:Property Name="in_Item" Type="InArgument(jn:JToken)" />
+    <x:Property Name="in_UnitPrice" Type="InArgument(x:String)" />
+    <x:Property Name="in_Currency" Type="InArgument(x:String)" />
+    <x:Property Name="in_TotalCostRon" Type="InArgument(x:String)" />
+    <x:Property Name="in_FxRates" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_BusinessDate" Type="InArgument(x:String)" />
+    <x:Property Name="in_PriceIncreaseReviewPct" Type="InArgument(x:String)" />
+    <x:Property Name="in_Spent" Type="InArgument(x:Decimal)" />
+    <x:Property Name="in_BudgetRon" Type="InArgument(x:Decimal)" />
+    <x:Property Name="out_PriceIncreaseReview" Type="OutArgument(x:Boolean)" />
+    <x:Property Name="out_BudgetExceeded" Type="OutArgument(x:Boolean)" />
+  </x:Members>
+  <TextExpression.NamespacesForImplementation>
+    <sco:Collection x:TypeArguments="x:String">
+      <x:String>System</x:String>
+      <x:String>System.Linq</x:String>
+      <x:String>System.Collections.Generic</x:String>
+      <x:String>System.Globalization</x:String>
+      <x:String>Newtonsoft.Json</x:String>
+      <x:String>Newtonsoft.Json.Linq</x:String>
+    </sco:Collection>
+  </TextExpression.NamespacesForImplementation>
+  <TextExpression.ReferencesForImplementation>
+    <sco:Collection x:TypeArguments="AssemblyReference">
+      <AssemblyReference>Microsoft.CSharp</AssemblyReference>
+      <AssemblyReference>System.Activities</AssemblyReference>
+      <AssemblyReference>System.Private.CoreLib</AssemblyReference>
+      <AssemblyReference>mscorlib</AssemblyReference>
+      <AssemblyReference>System</AssemblyReference>
+      <AssemblyReference>System.Core</AssemblyReference>
+      <AssemblyReference>System.Linq</AssemblyReference>
+      <AssemblyReference>System.Collections</AssemblyReference>
+      <AssemblyReference>Newtonsoft.Json</AssemblyReference>
+    </sco:Collection>
+  </TextExpression.ReferencesForImplementation>
+  <Sequence DisplayName="C-R08/C-R09: scumpire si buget" sap2010:WorkflowViewState.IdRef="Sequence_1">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:Decimal" Name="rate" Default="1" />
+      <Variable x:TypeArguments="x:Decimal" Name="unitPriceRon" Default="0" />
+      <Variable x:TypeArguments="x:Boolean" Name="priceReview" Default="False" />
+      <Variable x:TypeArguments="x:Boolean" Name="budgetExceeded" Default="False" />
+    </Sequence.Variables>
+    <Assign DisplayName="rate = 1 (RON) sau cursul EUR-&gt;RON la data de lucru ori cea mai recenta zi anterioara" sap2010:WorkflowViewState.IdRef="Assign_1">
+      <Assign.To><OutArgument x:TypeArguments="x:Decimal"><CSharpReference x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpReference`1_1">rate</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Decimal"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_1">in_Currency == "RON" ? 1m : decimal.Parse(in_FxRates.OfType&lt;JObject&gt;().Where(f =&gt; f.Value&lt;string&gt;("currency") == "EUR" &amp;&amp; string.Compare(f.Value&lt;string&gt;("date"), in_BusinessDate, StringComparison.Ordinal) &lt;= 0).OrderByDescending(f =&gt; f.Value&lt;string&gt;("date")).Select(f =&gt; f.Value&lt;string&gt;("rate_ron")).FirstOrDefault(), CultureInfo.InvariantCulture)</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="unit_price * rate (exact, fara rotunjire)" sap2010:WorkflowViewState.IdRef="Assign_2">
+      <Assign.To><OutArgument x:TypeArguments="x:Decimal"><CSharpReference x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpReference`1_2">unitPriceRon</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Decimal"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_2">decimal.Parse(in_UnitPrice, CultureInfo.InvariantCulture) * rate</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="C-R08: last_purchase_price_ron nu este null SI pret &gt; ultimul*(1+pct/100)" sap2010:WorkflowViewState.IdRef="Assign_3">
+      <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_3">priceReview</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_3">in_Item.Value&lt;string&gt;("last_purchase_price_ron") != null &amp;&amp; unitPriceRon &gt; decimal.Parse(in_Item.Value&lt;string&gt;("last_purchase_price_ron"), CultureInfo.InvariantCulture) * (1 + decimal.Parse(in_PriceIncreaseReviewPct, CultureInfo.InvariantCulture) / 100m)</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="C-R09: spent + total_cost_ron &gt; budget_ron" sap2010:WorkflowViewState.IdRef="Assign_4">
+      <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_4">budgetExceeded</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_4">in_Spent + decimal.Parse(in_TotalCostRon, CultureInfo.InvariantCulture) &gt; in_BudgetRon</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_PriceIncreaseReview" sap2010:WorkflowViewState.IdRef="Assign_5">
+      <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_5">out_PriceIncreaseReview</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_5">priceReview</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_BudgetExceeded" sap2010:WorkflowViewState.IdRef="Assign_6">
+      <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_6">out_BudgetExceeded</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_6">budgetExceeded</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+  </Sequence>
+</Activity>

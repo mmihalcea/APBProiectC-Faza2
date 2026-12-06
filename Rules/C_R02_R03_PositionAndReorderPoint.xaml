@@ -1,0 +1,175 @@
+<Activity mc:Ignorable="sap sap2010" x:Class="C_R02_R03_PositionAndReorderPoint" sap2010:ExpressionActivityEditor.ExpressionActivityEditor="C#" sap2010:WorkflowViewState.IdRef="ActivityBuilder_1"
+xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+xmlns:jn="clr-namespace:Newtonsoft.Json.Linq;assembly=Newtonsoft.Json"
+xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+xmlns:s="clr-namespace:System;assembly=System.Private.CoreLib"
+xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+xmlns:sco="clr-namespace:System.Collections.ObjectModel;assembly=mscorlib"
+xmlns:ui="http://schemas.uipath.com/workflow/activities"
+xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    C-R02: pozitia de stoc = on_hand - reserved + incoming.
+      incoming = suma (quantity - received_quantity) pe liniile cu acest sku, din comenzi OPEN,
+      cu eta &lt;= data + horizon_days, EXCLUZAND comenzile acestei rulari (C-R11: run_id == in_RunId).
+    C-R03: punctul de reaprovizionare = ceil(avg_daily_demand * reference_lead_time_days) + safety_stock.
+      Pozitie &gt; punct: NO_ACTION / ABOVE_REORDER_POINT (oprire). Altfel se continua (se comanda).
+  -->
+  <x:Members>
+    <x:Property Name="in_Item" Type="InArgument(jn:JToken)" />
+    <x:Property Name="in_Stock" Type="InArgument(jn:JToken)" />
+    <x:Property Name="in_Demand" Type="InArgument(jn:JToken)" />
+    <x:Property Name="in_AllPurchaseOrders" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_BusinessDay" Type="InArgument(s:DateTime)" />
+    <x:Property Name="in_HorizonDays" Type="InArgument(x:Int32)" />
+    <x:Property Name="in_RunId" Type="InArgument(x:String)" />
+    <x:Property Name="out_Position" Type="OutArgument(x:Int32)" />
+    <x:Property Name="out_ReorderPoint" Type="OutArgument(x:Int32)" />
+    <x:Property Name="out_Stop" Type="OutArgument(x:Boolean)" />
+    <x:Property Name="out_ReasonCode" Type="OutArgument(x:String)" />
+  </x:Members>
+  <TextExpression.NamespacesForImplementation>
+    <sco:Collection x:TypeArguments="x:String">
+      <x:String>System</x:String>
+      <x:String>System.Linq</x:String>
+      <x:String>System.Collections.Generic</x:String>
+      <x:String>System.Globalization</x:String>
+      <x:String>Newtonsoft.Json</x:String>
+      <x:String>Newtonsoft.Json.Linq</x:String>
+    </sco:Collection>
+  </TextExpression.NamespacesForImplementation>
+  <TextExpression.ReferencesForImplementation>
+    <sco:Collection x:TypeArguments="AssemblyReference">
+      <AssemblyReference>Microsoft.CSharp</AssemblyReference>
+      <AssemblyReference>System.Activities</AssemblyReference>
+      <AssemblyReference>System.Private.CoreLib</AssemblyReference>
+      <AssemblyReference>mscorlib</AssemblyReference>
+      <AssemblyReference>System</AssemblyReference>
+      <AssemblyReference>System.Core</AssemblyReference>
+      <AssemblyReference>System.Linq</AssemblyReference>
+      <AssemblyReference>System.Collections</AssemblyReference>
+      <AssemblyReference>Newtonsoft.Json</AssemblyReference>
+    </sco:Collection>
+  </TextExpression.ReferencesForImplementation>
+  <Sequence DisplayName="C-R02/C-R03: pozitie si punct de reaprovizionare" sap2010:WorkflowViewState.IdRef="Sequence_1">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:String" Name="sku" />
+      <Variable x:TypeArguments="x:Int32" Name="onHand" />
+      <Variable x:TypeArguments="x:Int32" Name="reserved" />
+      <Variable x:TypeArguments="x:Decimal" Name="avgDailyDemand" />
+      <Variable x:TypeArguments="s:DateTime" Name="horizonEnd" />
+      <Variable x:TypeArguments="x:Int32" Name="incoming" />
+      <Variable x:TypeArguments="x:Int32" Name="position" />
+      <Variable x:TypeArguments="x:Int32" Name="reorderPoint" />
+      <Variable x:TypeArguments="x:Boolean" Name="stop" Default="False" />
+    </Sequence.Variables>
+    <Assign DisplayName="sku" sap2010:WorkflowViewState.IdRef="Assign_1">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_1">sku</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_1">in_Item.Value&lt;string&gt;("sku")</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="on_hand (0 daca fara inregistrare de stoc)" sap2010:WorkflowViewState.IdRef="Assign_2">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_2">onHand</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_2">in_Stock == null ? 0 : (in_Stock.Value&lt;int?&gt;("on_hand") ?? 0)</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="reserved (0 daca fara inregistrare de stoc)" sap2010:WorkflowViewState.IdRef="Assign_3">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_3">reserved</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_3">in_Stock == null ? 0 : (in_Stock.Value&lt;int?&gt;("reserved") ?? 0)</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="avg_daily_demand (0 daca fara inregistrare de cerere)" sap2010:WorkflowViewState.IdRef="Assign_4">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Decimal"><CSharpReference x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpReference`1_4">avgDailyDemand</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Decimal"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_4">in_Demand == null || in_Demand.Value&lt;string&gt;("avg_daily_demand") == null ? 0m : decimal.Parse(in_Demand.Value&lt;string&gt;("avg_daily_demand"), CultureInfo.InvariantCulture)</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="C-R02: sfarsitul orizontului (data + horizon_days)" sap2010:WorkflowViewState.IdRef="Assign_5">
+      <Assign.To>
+        <OutArgument x:TypeArguments="s:DateTime"><CSharpReference x:TypeArguments="s:DateTime" sap2010:WorkflowViewState.IdRef="CSharpReference`1_5">horizonEnd</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="s:DateTime"><CSharpValue x:TypeArguments="s:DateTime" sap2010:WorkflowViewState.IdRef="CSharpValue`1_5">in_BusinessDay.AddDays(in_HorizonDays)</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="C-R02/C-R11: incoming (liniile OPEN, exclusiv rularea curenta, in orizont)" sap2010:WorkflowViewState.IdRef="Assign_6">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_6">incoming</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_6">in_AllPurchaseOrders.OfType&lt;JObject&gt;()
+    .Where(po =&gt; po.Value&lt;string&gt;("status") == "OPEN" &amp;&amp; po.Value&lt;string&gt;("run_id") != in_RunId)
+    .SelectMany(po =&gt; ((JArray)po["lines"]).OfType&lt;JObject&gt;())
+    .Where(line =&gt; line.Value&lt;string&gt;("sku") == sku &amp;&amp; DateTime.ParseExact(line.Value&lt;string&gt;("eta"), "yyyy-MM-dd", CultureInfo.InvariantCulture) &lt;= horizonEnd)
+    .Sum(line =&gt; line.Value&lt;int&gt;("quantity") - line.Value&lt;int&gt;("received_quantity"))</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="C-R02: position = on_hand - reserved + incoming" sap2010:WorkflowViewState.IdRef="Assign_7">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_7">position</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_7">onHand - reserved + incoming</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="C-R03: reorderPoint = ceil(avg_daily_demand * reference_lead_time_days) + safety_stock" sap2010:WorkflowViewState.IdRef="Assign_8">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_8">reorderPoint</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_8">(int)Math.Ceiling(avgDailyDemand * in_Item.Value&lt;int&gt;("reference_lead_time_days")) + in_Item.Value&lt;int&gt;("safety_stock")</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="C-R03: stop daca position &gt; reorderPoint" sap2010:WorkflowViewState.IdRef="Assign_9">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_9">stop</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_9">position &gt; reorderPoint</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_Position" sap2010:WorkflowViewState.IdRef="Assign_10">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_10">out_Position</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_10">position</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_ReorderPoint" sap2010:WorkflowViewState.IdRef="Assign_11">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_11">out_ReorderPoint</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_11">reorderPoint</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_Stop" sap2010:WorkflowViewState.IdRef="Assign_12">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_12">out_Stop</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_12">stop</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_ReasonCode" sap2010:WorkflowViewState.IdRef="Assign_13">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_13">out_ReasonCode</CSharpReference></OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_13">stop ? "ABOVE_REORDER_POINT" : ""</CSharpValue></InArgument>
+      </Assign.Value>
+    </Assign>
+  </Sequence>
+</Activity>

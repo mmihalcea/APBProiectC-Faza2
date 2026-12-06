@@ -1,0 +1,221 @@
+<Activity mc:Ignorable="sap sap2010" x:Class="C_R04_R05_R06_R07_SelectOffer" sap2010:ExpressionActivityEditor.ExpressionActivityEditor="C#" sap2010:WorkflowViewState.IdRef="ActivityBuilder_1"
+xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+xmlns:jn="clr-namespace:Newtonsoft.Json.Linq;assembly=Newtonsoft.Json"
+xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+xmlns:s="clr-namespace:System;assembly=System.Private.CoreLib"
+xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+xmlns:sc="clr-namespace:System.Collections;assembly=System.Private.CoreLib"
+xmlns:sco="clr-namespace:System.Collections.ObjectModel;assembly=mscorlib"
+xmlns:ui="http://schemas.uipath.com/workflow/activities"
+xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    C-R04: need = max_stock - position; base = ceil(need/pack_size)*pack_size.
+      Pentru fiecare oferta: quantity = max(base, ceil(moq/pack_size)*pack_size).
+    C-R05: oferta e eligibila daca furnizorul e ACTIVE, data e in [valid_from, valid_to sau fara sfarsit],
+      lead_time_days <= max_lead_time_days[criticality], quantity <= max_qty.
+    C-R06: pentru fiecare oferta eligibila: unit_price = treapta cu cel mai mare min_qty <= quantity;
+      rate = 1 pentru RON, cursul EUR->RON din data de lucru sau cea mai recenta zi anterioara;
+      total_cost_ron = round2(quantity * unit_price * rate).
+    C-R07: se alege oferta cu cel mai mic total_cost_ron, apoi cel mai mic lead_time_days,
+      apoi cel mai mare on_time_rate al furnizorului, apoi cel mai mic supplier_id (text).
+    Nicio oferta eligibila (sau nicio oferta): out_HasEligibleOffer = False (C-R05 -> MANUAL_REVIEW / NO_ELIGIBLE_SUPPLIER).
+  -->
+  <x:Members>
+    <x:Property Name="in_Item" Type="InArgument(jn:JToken)" />
+    <x:Property Name="in_Position" Type="InArgument(x:Int32)" />
+    <x:Property Name="in_Offers" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_Suppliers" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_FxRates" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_BusinessDate" Type="InArgument(x:String)" />
+    <x:Property Name="in_MaxLeadTimeDays" Type="InArgument(jn:JToken)" />
+    <x:Property Name="out_HasEligibleOffer" Type="OutArgument(x:Boolean)" />
+    <x:Property Name="out_SupplierId" Type="OutArgument(x:String)" />
+    <x:Property Name="out_Quantity" Type="OutArgument(x:Int32)" />
+    <x:Property Name="out_UnitPrice" Type="OutArgument(x:String)" />
+    <x:Property Name="out_Currency" Type="OutArgument(x:String)" />
+    <x:Property Name="out_TotalCostRon" Type="OutArgument(x:String)" />
+  </x:Members>
+  <TextExpression.NamespacesForImplementation>
+    <sco:Collection x:TypeArguments="x:String">
+      <x:String>System</x:String>
+      <x:String>System.Linq</x:String>
+      <x:String>System.Collections.Generic</x:String>
+      <x:String>System.Globalization</x:String>
+      <x:String>Newtonsoft.Json</x:String>
+      <x:String>Newtonsoft.Json.Linq</x:String>
+    </sco:Collection>
+  </TextExpression.NamespacesForImplementation>
+  <TextExpression.ReferencesForImplementation>
+    <sco:Collection x:TypeArguments="AssemblyReference">
+      <AssemblyReference>Microsoft.CSharp</AssemblyReference>
+      <AssemblyReference>System.Activities</AssemblyReference>
+      <AssemblyReference>System.Private.CoreLib</AssemblyReference>
+      <AssemblyReference>mscorlib</AssemblyReference>
+      <AssemblyReference>System</AssemblyReference>
+      <AssemblyReference>System.Core</AssemblyReference>
+      <AssemblyReference>System.Linq</AssemblyReference>
+      <AssemblyReference>System.Collections</AssemblyReference>
+      <AssemblyReference>Newtonsoft.Json</AssemblyReference>
+      <AssemblyReference>UiPath.System.Activities</AssemblyReference>
+    </sco:Collection>
+  </TextExpression.ReferencesForImplementation>
+  <Sequence DisplayName="C-R04/05/06/07: alegerea ofertei" sap2010:WorkflowViewState.IdRef="Sequence_1">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:Int32" Name="need" />
+      <Variable x:TypeArguments="x:Int32" Name="packSize" />
+      <Variable x:TypeArguments="x:Int32" Name="baseQty" />
+      <Variable x:TypeArguments="x:Boolean" Name="hasEligible" Default="False" />
+      <Variable x:TypeArguments="x:String" Name="bestSupplierId" />
+      <Variable x:TypeArguments="x:Int32" Name="bestQty" Default="0" />
+      <Variable x:TypeArguments="x:String" Name="bestUnitPriceStr" Default="" />
+      <Variable x:TypeArguments="x:String" Name="bestCurrency" Default="" />
+      <Variable x:TypeArguments="x:Decimal" Name="bestCost" Default="0" />
+      <Variable x:TypeArguments="x:Int32" Name="bestLead" Default="0" />
+      <Variable x:TypeArguments="x:Decimal" Name="bestOnTime" Default="0" />
+    </Sequence.Variables>
+    <Assign DisplayName="packSize = item.pack_size" sap2010:WorkflowViewState.IdRef="Assign_1">
+      <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_1">packSize</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_1">in_Item.Value&lt;int&gt;("pack_size")</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="C-R04: need = max_stock - position" sap2010:WorkflowViewState.IdRef="Assign_2">
+      <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_2">need</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_2">in_Item.Value&lt;int&gt;("max_stock") - in_Position</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="C-R04: base = ceil(need/pack_size)*pack_size" sap2010:WorkflowViewState.IdRef="Assign_3">
+      <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_3">baseQty</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_3">(int)(Math.Ceiling((decimal)need / packSize) * packSize)</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <ui:ForEach x:TypeArguments="jn:JObject" DisplayName="Pentru fiecare oferta a articolului" sap2010:WorkflowViewState.IdRef="ForEach`1_1">
+      <ui:ForEach.Values>
+        <InArgument x:TypeArguments="sc:IEnumerable">
+          <CSharpValue x:TypeArguments="sc:IEnumerable" sap2010:WorkflowViewState.IdRef="CSharpValue`1_4">in_Offers.OfType&lt;JObject&gt;()</CSharpValue>
+        </InArgument>
+      </ui:ForEach.Values>
+      <ui:ForEach.Body>
+        <ActivityAction x:TypeArguments="jn:JObject">
+          <ActivityAction.Argument>
+            <DelegateInArgument x:TypeArguments="jn:JObject" Name="offer" />
+          </ActivityAction.Argument>
+          <Sequence DisplayName="Evalueaza oferta" sap2010:WorkflowViewState.IdRef="Sequence_2">
+            <Sequence.Variables>
+              <Variable x:TypeArguments="jn:JObject" Name="supplier" />
+              <Variable x:TypeArguments="x:Boolean" Name="eligible" Default="False" />
+              <Variable x:TypeArguments="x:Int32" Name="qty" />
+              <Variable x:TypeArguments="x:String" Name="unitPriceStr" Default="" />
+              <Variable x:TypeArguments="x:Decimal" Name="unitPrice" Default="0" />
+              <Variable x:TypeArguments="x:Decimal" Name="rate" Default="1" />
+              <Variable x:TypeArguments="x:Decimal" Name="totalCostRon" Default="0" />
+            </Sequence.Variables>
+            <Assign DisplayName="supplier = furnizorul ofertei" sap2010:WorkflowViewState.IdRef="Assign_4">
+              <Assign.To><OutArgument x:TypeArguments="jn:JObject"><CSharpReference x:TypeArguments="jn:JObject" sap2010:WorkflowViewState.IdRef="CSharpReference`1_4">supplier</CSharpReference></OutArgument></Assign.To>
+              <Assign.Value><InArgument x:TypeArguments="jn:JObject"><CSharpValue x:TypeArguments="jn:JObject" sap2010:WorkflowViewState.IdRef="CSharpValue`1_5">in_Suppliers.OfType&lt;JObject&gt;().FirstOrDefault(s =&gt; s.Value&lt;string&gt;("supplier_id") == offer.Value&lt;string&gt;("supplier_id"))</CSharpValue></InArgument></Assign.Value>
+            </Assign>
+            <Assign DisplayName="C-R04: quantity = max(base, ceil(moq/pack_size)*pack_size)" sap2010:WorkflowViewState.IdRef="Assign_5">
+              <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_5">qty</CSharpReference></OutArgument></Assign.To>
+              <Assign.Value><InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_6">Math.Max(baseQty, (int)(Math.Ceiling((decimal)offer.Value&lt;int&gt;("moq") / packSize) * packSize))</CSharpValue></InArgument></Assign.Value>
+            </Assign>
+            <Assign DisplayName="C-R05: eligibilitatea ofertei" sap2010:WorkflowViewState.IdRef="Assign_6">
+              <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_6">eligible</CSharpReference></OutArgument></Assign.To>
+              <Assign.Value><InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_7">supplier != null &amp;&amp; supplier.Value&lt;string&gt;("status") == "ACTIVE" &amp;&amp; string.Compare(offer.Value&lt;string&gt;("valid_from"), in_BusinessDate, StringComparison.Ordinal) &lt;= 0 &amp;&amp; (offer.Value&lt;string&gt;("valid_to") == null || string.Compare(in_BusinessDate, offer.Value&lt;string&gt;("valid_to"), StringComparison.Ordinal) &lt;= 0) &amp;&amp; offer.Value&lt;int&gt;("lead_time_days") &lt;= in_MaxLeadTimeDays.Value&lt;int&gt;(in_Item.Value&lt;string&gt;("criticality")) &amp;&amp; qty &lt;= offer.Value&lt;int&gt;("max_qty")</CSharpValue></InArgument></Assign.Value>
+            </Assign>
+            <If DisplayName="Oferta e eligibila?" sap2010:WorkflowViewState.IdRef="If_1">
+              <If.Condition>
+                <InArgument x:TypeArguments="x:Boolean">
+                  <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_8">eligible</CSharpValue>
+                </InArgument>
+              </If.Condition>
+              <If.Then>
+                <Sequence DisplayName="Then" sap2010:WorkflowViewState.IdRef="Sequence_3">
+                  <Assign DisplayName="unitPriceStr = treapta cu cel mai mare min_qty &lt;= quantity" sap2010:WorkflowViewState.IdRef="Assign_7">
+                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_7">unitPriceStr</CSharpReference></OutArgument></Assign.To>
+                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_9">((JArray)offer["price_tiers"]).OfType&lt;JObject&gt;().Where(t =&gt; t.Value&lt;int&gt;("min_qty") &lt;= qty).OrderByDescending(t =&gt; t.Value&lt;int&gt;("min_qty")).Select(t =&gt; t.Value&lt;string&gt;("unit_price")).FirstOrDefault()</CSharpValue></InArgument></Assign.Value>
+                  </Assign>
+                  <Assign DisplayName="unitPrice (zecimal, pentru calcul)" sap2010:WorkflowViewState.IdRef="Assign_8">
+                    <Assign.To><OutArgument x:TypeArguments="x:Decimal"><CSharpReference x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpReference`1_8">unitPrice</CSharpReference></OutArgument></Assign.To>
+                    <Assign.Value><InArgument x:TypeArguments="x:Decimal"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_10">decimal.Parse(unitPriceStr, CultureInfo.InvariantCulture)</CSharpValue></InArgument></Assign.Value>
+                  </Assign>
+                  <Assign DisplayName="rate = 1 (RON) sau cursul EUR-&gt;RON din data de lucru ori cea mai recenta zi anterioara" sap2010:WorkflowViewState.IdRef="Assign_9">
+                    <Assign.To><OutArgument x:TypeArguments="x:Decimal"><CSharpReference x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpReference`1_9">rate</CSharpReference></OutArgument></Assign.To>
+                    <Assign.Value><InArgument x:TypeArguments="x:Decimal"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_11">offer.Value&lt;string&gt;("currency") == "RON" ? 1m : decimal.Parse(in_FxRates.OfType&lt;JObject&gt;().Where(f =&gt; f.Value&lt;string&gt;("currency") == "EUR" &amp;&amp; string.Compare(f.Value&lt;string&gt;("date"), in_BusinessDate, StringComparison.Ordinal) &lt;= 0).OrderByDescending(f =&gt; f.Value&lt;string&gt;("date")).Select(f =&gt; f.Value&lt;string&gt;("rate_ron")).FirstOrDefault(), CultureInfo.InvariantCulture)</CSharpValue></InArgument></Assign.Value>
+                  </Assign>
+                  <Assign DisplayName="total_cost_ron = round2(quantity * unit_price * rate)" sap2010:WorkflowViewState.IdRef="Assign_10">
+                    <Assign.To><OutArgument x:TypeArguments="x:Decimal"><CSharpReference x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpReference`1_10">totalCostRon</CSharpReference></OutArgument></Assign.To>
+                    <Assign.Value><InArgument x:TypeArguments="x:Decimal"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_12">Math.Round(qty * unitPrice * rate, 2, MidpointRounding.AwayFromZero)</CSharpValue></InArgument></Assign.Value>
+                  </Assign>
+                  <Assign DisplayName="hasEligible = True" sap2010:WorkflowViewState.IdRef="Assign_11">
+                    <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_11">hasEligible</CSharpReference></OutArgument></Assign.To>
+                    <Assign.Value><InArgument x:TypeArguments="x:Boolean">True</InArgument></Assign.Value>
+                  </Assign>
+                  <If DisplayName="C-R07: oferta e mai buna decat cea curenta?" sap2010:WorkflowViewState.IdRef="If_2">
+                    <If.Condition>
+                      <InArgument x:TypeArguments="x:Boolean">
+                        <CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_13">bestSupplierId == null || totalCostRon &lt; bestCost || (totalCostRon == bestCost &amp;&amp; offer.Value&lt;int&gt;("lead_time_days") &lt; bestLead) || (totalCostRon == bestCost &amp;&amp; offer.Value&lt;int&gt;("lead_time_days") == bestLead &amp;&amp; decimal.Parse(supplier.Value&lt;string&gt;("on_time_rate"), CultureInfo.InvariantCulture) &gt; bestOnTime) || (totalCostRon == bestCost &amp;&amp; offer.Value&lt;int&gt;("lead_time_days") == bestLead &amp;&amp; decimal.Parse(supplier.Value&lt;string&gt;("on_time_rate"), CultureInfo.InvariantCulture) == bestOnTime &amp;&amp; string.Compare(offer.Value&lt;string&gt;("supplier_id"), bestSupplierId, StringComparison.Ordinal) &lt; 0)</CSharpValue>
+                      </InArgument>
+                    </If.Condition>
+                    <If.Then>
+                      <Sequence DisplayName="Then" sap2010:WorkflowViewState.IdRef="Sequence_4">
+                        <Assign DisplayName="bestSupplierId" sap2010:WorkflowViewState.IdRef="Assign_12">
+                          <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_12">bestSupplierId</CSharpReference></OutArgument></Assign.To>
+                          <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_14">offer.Value&lt;string&gt;("supplier_id")</CSharpValue></InArgument></Assign.Value>
+                        </Assign>
+                        <Assign DisplayName="bestQty" sap2010:WorkflowViewState.IdRef="Assign_13">
+                          <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_13">bestQty</CSharpReference></OutArgument></Assign.To>
+                          <Assign.Value><InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_15">qty</CSharpValue></InArgument></Assign.Value>
+                        </Assign>
+                        <Assign DisplayName="bestUnitPriceStr" sap2010:WorkflowViewState.IdRef="Assign_14">
+                          <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_14">bestUnitPriceStr</CSharpReference></OutArgument></Assign.To>
+                          <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_16">unitPriceStr</CSharpValue></InArgument></Assign.Value>
+                        </Assign>
+                        <Assign DisplayName="bestCurrency" sap2010:WorkflowViewState.IdRef="Assign_15">
+                          <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_15">bestCurrency</CSharpReference></OutArgument></Assign.To>
+                          <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_17">offer.Value&lt;string&gt;("currency")</CSharpValue></InArgument></Assign.Value>
+                        </Assign>
+                        <Assign DisplayName="bestCost" sap2010:WorkflowViewState.IdRef="Assign_16">
+                          <Assign.To><OutArgument x:TypeArguments="x:Decimal"><CSharpReference x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpReference`1_16">bestCost</CSharpReference></OutArgument></Assign.To>
+                          <Assign.Value><InArgument x:TypeArguments="x:Decimal"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_18">totalCostRon</CSharpValue></InArgument></Assign.Value>
+                        </Assign>
+                        <Assign DisplayName="bestLead" sap2010:WorkflowViewState.IdRef="Assign_17">
+                          <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_17">bestLead</CSharpReference></OutArgument></Assign.To>
+                          <Assign.Value><InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_19">offer.Value&lt;int&gt;("lead_time_days")</CSharpValue></InArgument></Assign.Value>
+                        </Assign>
+                        <Assign DisplayName="bestOnTime" sap2010:WorkflowViewState.IdRef="Assign_18">
+                          <Assign.To><OutArgument x:TypeArguments="x:Decimal"><CSharpReference x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpReference`1_18">bestOnTime</CSharpReference></OutArgument></Assign.To>
+                          <Assign.Value><InArgument x:TypeArguments="x:Decimal"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_20">decimal.Parse(supplier.Value&lt;string&gt;("on_time_rate"), CultureInfo.InvariantCulture)</CSharpValue></InArgument></Assign.Value>
+                        </Assign>
+                      </Sequence>
+                    </If.Then>
+                  </If>
+                </Sequence>
+              </If.Then>
+            </If>
+          </Sequence>
+        </ActivityAction>
+      </ui:ForEach.Body>
+    </ui:ForEach>
+    <Assign DisplayName="out_HasEligibleOffer" sap2010:WorkflowViewState.IdRef="Assign_19">
+      <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_19">out_HasEligibleOffer</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_21">hasEligible</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_SupplierId" sap2010:WorkflowViewState.IdRef="Assign_20">
+      <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_20">out_SupplierId</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_22">bestSupplierId</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_Quantity" sap2010:WorkflowViewState.IdRef="Assign_21">
+      <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_21">out_Quantity</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_23">bestQty</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_UnitPrice" sap2010:WorkflowViewState.IdRef="Assign_22">
+      <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_22">out_UnitPrice</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_24">bestUnitPriceStr</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_Currency" sap2010:WorkflowViewState.IdRef="Assign_23">
+      <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_23">out_Currency</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_25">bestCurrency</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="out_TotalCostRon" sap2010:WorkflowViewState.IdRef="Assign_24">
+      <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_24">out_TotalCostRon</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_26">hasEligible ? bestCost.ToString("0.00", CultureInfo.InvariantCulture) : ""</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+  </Sequence>
+</Activity>

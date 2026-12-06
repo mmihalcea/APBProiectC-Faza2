@@ -1,0 +1,166 @@
+<Activity mc:Ignorable="sap sap2010" x:Class="C_R10_R12_BuildAndCreateOrders" sap2010:ExpressionActivityEditor.ExpressionActivityEditor="C#" sap2010:WorkflowViewState.IdRef="ActivityBuilder_1"
+xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+xmlns:jn="clr-namespace:Newtonsoft.Json.Linq;assembly=Newtonsoft.Json"
+xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+xmlns:s="clr-namespace:System;assembly=System.Private.CoreLib"
+xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+xmlns:sco="clr-namespace:System.Collections.ObjectModel;assembly=mscorlib"
+xmlns:ui="http://schemas.uipath.com/workflow/activities"
+xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    C-R10: construieste si creeaza comanda unui furnizor cu TOATE articolele lui ORDER_CREATED,
+      liniile sortate dupa sku. Cheia de idempotenta: {supplier_id}:po.
+    C-R12: POST /purchase-orders primeste 500 la toate cele 3 incercari -> esecul e de business
+      (PO_CREATION_FAILED), nu de infrastructura: furnizorul nu primeste po_created, articolele
+      lui devin MANUAL_REVIEW/PO_CREATION_FAILED, robotul continua. Verificam TOATE incercarile
+      (din HubRequest.out_StatusHistory, fara asteptarile 429, care nu consuma o incercare),
+      nu doar ultimul status: un amestec ca 503,500,500 NU e C-R12 (enuntul: "doar 500").
+    Orice alt esec dupa politica de reincercare (statusuri mixte, sau alt status decat 500)
+      e ambiguu - comanda poate exista deja (raspuns pierdut) - deci NU e C-R12: ies cu cod
+      diferit de 0 (out_FatalError=True), conform "01 Ghid student".
+      Un 422 de validare (PACK_SIZE_VIOLATION etc.) e un bug in regulile C-R04/C-R05: la fel, fatal.
+  -->
+  <x:Members>
+    <x:Property Name="in_BaseUrl" Type="InArgument(x:String)" />
+    <x:Property Name="in_SupplierId" Type="InArgument(x:String)" />
+    <x:Property Name="in_Lines" Type="InArgument(jn:JArray)" />
+    <x:Property Name="out_PoNumber" Type="OutArgument(x:String)" />
+    <x:Property Name="out_PoCreationFailed" Type="OutArgument(x:Boolean)" />
+    <x:Property Name="out_FatalError" Type="OutArgument(x:Boolean)" />
+    <x:Property Name="out_FatalMessage" Type="OutArgument(x:String)" />
+  </x:Members>
+  <TextExpression.NamespacesForImplementation>
+    <sco:Collection x:TypeArguments="x:String">
+      <x:String>System</x:String>
+      <x:String>System.Linq</x:String>
+      <x:String>System.Collections.Generic</x:String>
+      <x:String>System.Globalization</x:String>
+      <x:String>Newtonsoft.Json</x:String>
+      <x:String>Newtonsoft.Json.Linq</x:String>
+    </sco:Collection>
+  </TextExpression.NamespacesForImplementation>
+  <TextExpression.ReferencesForImplementation>
+    <sco:Collection x:TypeArguments="AssemblyReference">
+      <AssemblyReference>Microsoft.CSharp</AssemblyReference>
+      <AssemblyReference>System.Activities</AssemblyReference>
+      <AssemblyReference>System.Private.CoreLib</AssemblyReference>
+      <AssemblyReference>mscorlib</AssemblyReference>
+      <AssemblyReference>System</AssemblyReference>
+      <AssemblyReference>System.Core</AssemblyReference>
+      <AssemblyReference>System.Linq</AssemblyReference>
+      <AssemblyReference>System.Collections</AssemblyReference>
+      <AssemblyReference>Newtonsoft.Json</AssemblyReference>
+      <AssemblyReference>UiPath.System.Activities</AssemblyReference>
+    </sco:Collection>
+  </TextExpression.ReferencesForImplementation>
+  <Sequence DisplayName="C-R10/C-R12: comanda unui furnizor" sap2010:WorkflowViewState.IdRef="Sequence_1">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="jn:JArray" Name="sortedLines" />
+      <Variable x:TypeArguments="jn:JObject" Name="body" />
+      <Variable x:TypeArguments="x:String" Name="idemKey" />
+      <Variable x:TypeArguments="x:Int32" Name="status" Default="0" />
+      <Variable x:TypeArguments="x:String" Name="respBody" Default="" />
+      <Variable x:TypeArguments="jn:JToken" Name="respJson" />
+      <Variable x:TypeArguments="x:Boolean" Name="failed" Default="False" />
+      <Variable x:TypeArguments="x:String" Name="statusHistory" Default="" />
+      <Variable x:TypeArguments="x:Boolean" Name="allAttemptsWere500" Default="False" />
+    </Sequence.Variables>
+    <Assign DisplayName="C-R10: liniile, sortate dupa sku" sap2010:WorkflowViewState.IdRef="Assign_1">
+      <Assign.To><OutArgument x:TypeArguments="jn:JArray"><CSharpReference x:TypeArguments="jn:JArray" sap2010:WorkflowViewState.IdRef="CSharpReference`1_1">sortedLines</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="jn:JArray"><CSharpValue x:TypeArguments="jn:JArray" sap2010:WorkflowViewState.IdRef="CSharpValue`1_1">new JArray(in_Lines.OfType&lt;JObject&gt;().OrderBy(l =&gt; l.Value&lt;string&gt;("sku"), StringComparer.Ordinal))</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="Corpul cererii: supplier_id + lines" sap2010:WorkflowViewState.IdRef="Assign_2">
+      <Assign.To><OutArgument x:TypeArguments="jn:JObject"><CSharpReference x:TypeArguments="jn:JObject" sap2010:WorkflowViewState.IdRef="CSharpReference`1_2">body</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="jn:JObject"><CSharpValue x:TypeArguments="jn:JObject" sap2010:WorkflowViewState.IdRef="CSharpValue`1_2">new JObject(new JProperty("supplier_id", in_SupplierId), new JProperty("lines", sortedLines))</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="Cheia de idempotenta: {supplier_id}:po" sap2010:WorkflowViewState.IdRef="Assign_3">
+      <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_3">idemKey</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_3">in_SupplierId + ":po"</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <ui:InvokeWorkflowFile DisplayName="POST /purchase-orders" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_1" WorkflowFileName="HubRequest.xaml" UnSafe="False">
+      <ui:InvokeWorkflowFile.Arguments>
+        <InArgument x:TypeArguments="x:String" x:Key="in_Method">POST</InArgument>
+        <InArgument x:TypeArguments="x:String" x:Key="in_Url"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_4">in_BaseUrl.TrimEnd('/') + "/purchase-orders"</CSharpValue></InArgument>
+        <InArgument x:TypeArguments="x:String" x:Key="in_Body"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_5">body.ToString(Formatting.None)</CSharpValue></InArgument>
+        <InArgument x:TypeArguments="x:String" x:Key="in_IdempotencyKey"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_6">idemKey</CSharpValue></InArgument>
+        <OutArgument x:TypeArguments="x:Int32" x:Key="out_StatusCode"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_4">status</CSharpReference></OutArgument>
+        <OutArgument x:TypeArguments="x:String" x:Key="out_Body"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_5">respBody</CSharpReference></OutArgument>
+        <OutArgument x:TypeArguments="jn:JToken" x:Key="out_Json"><CSharpReference x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpReference`1_6">respJson</CSharpReference></OutArgument>
+        <OutArgument x:TypeArguments="x:Boolean" x:Key="out_Failed"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_7">failed</CSharpReference></OutArgument>
+        <OutArgument x:TypeArguments="x:String" x:Key="out_StatusHistory"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_8">statusHistory</CSharpReference></OutArgument>
+      </ui:InvokeWorkflowFile.Arguments>
+    </ui:InvokeWorkflowFile>
+    <Assign DisplayName="C-R12: toate incercarile (exclusiv asteptarile 429) au fost 500?" sap2010:WorkflowViewState.IdRef="Assign_13">
+      <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_9">allAttemptsWere500</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_7">statusHistory.Split(new[] { ',' }).Where(s =&gt; s != "429").All(s =&gt; s == "500") &amp;&amp; statusHistory.Split(new[] { ',' }).Count(s =&gt; s != "429") == 3</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <If DisplayName="201: comanda creata" sap2010:WorkflowViewState.IdRef="If_1">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_8">status == 201</CSharpValue></InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence DisplayName="Then: succes" sap2010:WorkflowViewState.IdRef="Sequence_2">
+          <Assign DisplayName="out_PoNumber" sap2010:WorkflowViewState.IdRef="Assign_4">
+            <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_10">out_PoNumber</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_9">respJson.Value&lt;string&gt;("po_number")</CSharpValue></InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="out_PoCreationFailed = False" sap2010:WorkflowViewState.IdRef="Assign_5">
+            <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_11">out_PoCreationFailed</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:Boolean">False</InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="out_FatalError = False" sap2010:WorkflowViewState.IdRef="Assign_6">
+            <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_12">out_FatalError</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:Boolean">False</InArgument></Assign.Value>
+          </Assign>
+        </Sequence>
+      </If.Then>
+      <If.Else>
+        <Sequence DisplayName="Else: esec" sap2010:WorkflowViewState.IdRef="Sequence_3">
+          <Assign DisplayName="out_PoNumber = null" sap2010:WorkflowViewState.IdRef="Assign_7">
+            <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_13">out_PoNumber</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_10">null</CSharpValue></InArgument></Assign.Value>
+          </Assign>
+          <If DisplayName="C-R12: toate cele 3 incercari au fost 500?" sap2010:WorkflowViewState.IdRef="If_2">
+            <If.Condition>
+              <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_11">failed &amp;&amp; allAttemptsWere500</CSharpValue></InArgument>
+            </If.Condition>
+            <If.Then>
+              <Sequence DisplayName="Then: C-R12 - PO_CREATION_FAILED (rezultat de business)" sap2010:WorkflowViewState.IdRef="Sequence_4">
+                <ui:LogMessage Level="Warn" DisplayName="Log: PO_CREATION_FAILED" sap2010:WorkflowViewState.IdRef="LogMessage_1">
+                  <ui:LogMessage.Message>
+                    <InArgument x:TypeArguments="x:Object"><CSharpValue x:TypeArguments="x:Object" sap2010:WorkflowViewState.IdRef="CSharpValue`1_12">"PO_CREATION_FAILED (C-R12) pentru furnizorul " + in_SupplierId + ": 500 la toate cele 3 incercari."</CSharpValue></InArgument>
+                  </ui:LogMessage.Message>
+                </ui:LogMessage>
+                <Assign DisplayName="out_PoCreationFailed = True" sap2010:WorkflowViewState.IdRef="Assign_8">
+                  <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_14">out_PoCreationFailed</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:Boolean">True</InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_FatalError = False" sap2010:WorkflowViewState.IdRef="Assign_9">
+                  <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_15">out_FatalError</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:Boolean">False</InArgument></Assign.Value>
+                </Assign>
+              </Sequence>
+            </If.Then>
+            <If.Else>
+              <Sequence DisplayName="Else: esec ambiguu sau bug - fatal, nu e rezultat de business" sap2010:WorkflowViewState.IdRef="Sequence_5">
+                <Assign DisplayName="out_PoCreationFailed = False" sap2010:WorkflowViewState.IdRef="Assign_10">
+                  <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_16">out_PoCreationFailed</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:Boolean">False</InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_FatalError = True" sap2010:WorkflowViewState.IdRef="Assign_11">
+                  <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_17">out_FatalError</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:Boolean">True</InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_FatalMessage" sap2010:WorkflowViewState.IdRef="Assign_12">
+                  <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_18">out_FatalMessage</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_13">"POST /purchase-orders a esuat pentru furnizorul " + in_SupplierId + " (istoricul statusurilor: " + statusHistory + ", failed=" + failed.ToString() + "): " + respBody</CSharpValue></InArgument></Assign.Value>
+                </Assign>
+              </Sequence>
+            </If.Else>
+          </If>
+        </Sequence>
+      </If.Else>
+    </If>
+  </Sequence>
+</Activity>

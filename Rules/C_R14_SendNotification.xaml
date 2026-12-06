@@ -1,0 +1,98 @@
+<Activity mc:Ignorable="sap sap2010" x:Class="C_R14_SendNotification" sap2010:ExpressionActivityEditor.ExpressionActivityEditor="C#" sap2010:WorkflowViewState.IdRef="ActivityBuilder_1"
+xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+xmlns:jn="clr-namespace:Newtonsoft.Json.Linq;assembly=Newtonsoft.Json"
+xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+xmlns:s="clr-namespace:System;assembly=System.Private.CoreLib"
+xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+xmlns:sco="clr-namespace:System.Collections.ObjectModel;assembly=mscorlib"
+xmlns:ui="http://schemas.uipath.com/workflow/activities"
+xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    C-R14: trimite o notificare (po_created / replenishment_review / stockout_risk).
+    Chei: {po_number}:po_created, {sku}:replenishment_review, {sku}:stockout_risk.
+    Situatie speciala: "Notificare imposibil de trimis" - doar POST /notifications cu 500
+      la toate cele 3 incercari: saritata (log), robotul continua (nu e fatal). Orice alt
+      esec al politicii de reincercare e tratat la fel (notarea nu mai asteapta notificarea),
+      conform enuntului ("Notarea nu o mai asteapta").
+  -->
+  <x:Members>
+    <x:Property Name="in_BaseUrl" Type="InArgument(x:String)" />
+    <x:Property Name="in_Template" Type="InArgument(x:String)" />
+    <x:Property Name="in_RecipientRole" Type="InArgument(x:String)" />
+    <x:Property Name="in_Recipient" Type="InArgument(x:String)" />
+    <x:Property Name="in_PoNumber" Type="InArgument(x:String)" />
+    <x:Property Name="in_Sku" Type="InArgument(x:String)" />
+    <x:Property Name="in_IdempotencyKey" Type="InArgument(x:String)" />
+  </x:Members>
+  <TextExpression.NamespacesForImplementation>
+    <sco:Collection x:TypeArguments="x:String">
+      <x:String>System</x:String>
+      <x:String>System.Linq</x:String>
+      <x:String>System.Collections.Generic</x:String>
+      <x:String>System.Globalization</x:String>
+      <x:String>Newtonsoft.Json</x:String>
+      <x:String>Newtonsoft.Json.Linq</x:String>
+    </sco:Collection>
+  </TextExpression.NamespacesForImplementation>
+  <TextExpression.ReferencesForImplementation>
+    <sco:Collection x:TypeArguments="AssemblyReference">
+      <AssemblyReference>Microsoft.CSharp</AssemblyReference>
+      <AssemblyReference>System.Activities</AssemblyReference>
+      <AssemblyReference>System.Private.CoreLib</AssemblyReference>
+      <AssemblyReference>mscorlib</AssemblyReference>
+      <AssemblyReference>System</AssemblyReference>
+      <AssemblyReference>System.Core</AssemblyReference>
+      <AssemblyReference>System.Linq</AssemblyReference>
+      <AssemblyReference>System.Collections</AssemblyReference>
+      <AssemblyReference>Newtonsoft.Json</AssemblyReference>
+      <AssemblyReference>UiPath.System.Activities</AssemblyReference>
+    </sco:Collection>
+  </TextExpression.ReferencesForImplementation>
+  <Sequence DisplayName="C-R14: trimite o notificare" sap2010:WorkflowViewState.IdRef="Sequence_1">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="jn:JObject" Name="body" />
+      <Variable x:TypeArguments="x:Int32" Name="status" Default="0" />
+      <Variable x:TypeArguments="x:String" Name="respBody" Default="" />
+      <Variable x:TypeArguments="x:Boolean" Name="failed" Default="False" />
+    </Sequence.Variables>
+    <Assign DisplayName="Corpul cererii: template, recipient_role, recipient si po_number sau sku" sap2010:WorkflowViewState.IdRef="Assign_1">
+      <Assign.To><OutArgument x:TypeArguments="jn:JObject"><CSharpReference x:TypeArguments="jn:JObject" sap2010:WorkflowViewState.IdRef="CSharpReference`1_1">body</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="jn:JObject">
+          <CSharpValue x:TypeArguments="jn:JObject" sap2010:WorkflowViewState.IdRef="CSharpValue`1_1">new JObject(
+    new JProperty("template", in_Template),
+    new JProperty("recipient_role", in_RecipientRole),
+    new JProperty("recipient", in_Recipient),
+    new JProperty("po_number", in_Template == "po_created" ? in_PoNumber : null),
+    new JProperty("sku", in_Template == "po_created" ? null : in_Sku))</CSharpValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+    <ui:InvokeWorkflowFile DisplayName="POST /notifications" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_1" WorkflowFileName="HubRequest.xaml" UnSafe="False">
+      <ui:InvokeWorkflowFile.Arguments>
+        <InArgument x:TypeArguments="x:String" x:Key="in_Method">POST</InArgument>
+        <InArgument x:TypeArguments="x:String" x:Key="in_Url"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_2">in_BaseUrl.TrimEnd('/') + "/notifications"</CSharpValue></InArgument>
+        <InArgument x:TypeArguments="x:String" x:Key="in_Body"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_3">body.ToString(Formatting.None)</CSharpValue></InArgument>
+        <InArgument x:TypeArguments="x:String" x:Key="in_IdempotencyKey"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_4">in_IdempotencyKey</CSharpValue></InArgument>
+        <OutArgument x:TypeArguments="x:Int32" x:Key="out_StatusCode"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_2">status</CSharpReference></OutArgument>
+        <OutArgument x:TypeArguments="x:String" x:Key="out_Body"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_3">respBody</CSharpReference></OutArgument>
+        <OutArgument x:TypeArguments="x:Boolean" x:Key="out_Failed"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_4">failed</CSharpReference></OutArgument>
+      </ui:InvokeWorkflowFile.Arguments>
+    </ui:InvokeWorkflowFile>
+    <If DisplayName="Notificarea nu s-a trimis?" sap2010:WorkflowViewState.IdRef="If_1">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_5">status != 201</CSharpValue></InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence DisplayName="Then: saritata, logata, robotul continua" sap2010:WorkflowViewState.IdRef="Sequence_2">
+          <ui:LogMessage Level="Warn" DisplayName="Log: notificare sarita" sap2010:WorkflowViewState.IdRef="LogMessage_1">
+            <ui:LogMessage.Message>
+              <InArgument x:TypeArguments="x:Object"><CSharpValue x:TypeArguments="x:Object" sap2010:WorkflowViewState.IdRef="CSharpValue`1_6">"Notificare " + in_Template + " sarita (status " + status.ToString() + ", failed=" + failed.ToString() + "): " + respBody</CSharpValue></InArgument>
+            </ui:LogMessage.Message>
+          </ui:LogMessage>
+        </Sequence>
+      </If.Then>
+    </If>
+  </Sequence>
+</Activity>

@@ -1,0 +1,405 @@
+<Activity mc:Ignorable="sap sap2010" x:Class="ProcessItem" sap2010:ExpressionActivityEditor.ExpressionActivityEditor="C#" sap2010:WorkflowViewState.IdRef="ActivityBuilder_1"
+xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+xmlns:jn="clr-namespace:Newtonsoft.Json.Linq;assembly=Newtonsoft.Json"
+xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+xmlns:s="clr-namespace:System;assembly=System.Private.CoreLib"
+xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+xmlns:sco="clr-namespace:System.Collections.ObjectModel;assembly=mscorlib"
+xmlns:ui="http://schemas.uipath.com/workflow/activities"
+xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    Decizia unui articol: C-R01 -> C-R02/C-R03 -> GET /offers -> C-R04/05/06/07 -> C-R08/09.
+    Rezultatul e TENTATIV pentru ORDER_CREATED (out_IsOrderCandidate=True): comanda
+    (C-R10/C-R12) se creeaza abia dupa ce TOATE articolele au fost decise aici; Main
+    transforma apoi candidatii al carui furnizor a picat PO-ul in MANUAL_REVIEW/PO_CREATION_FAILED.
+    Niciun apel de scriere nu are loc in acest workflow.
+  -->
+  <x:Members>
+    <x:Property Name="in_BaseUrl" Type="InArgument(x:String)" />
+    <x:Property Name="in_Item" Type="InArgument(jn:JToken)" />
+    <x:Property Name="in_StockArray" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_DemandArray" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_AllPurchaseOrders" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_Suppliers" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_FxRates" Type="InArgument(jn:JArray)" />
+    <x:Property Name="in_BusinessDate" Type="InArgument(x:String)" />
+    <x:Property Name="in_BusinessDay" Type="InArgument(s:DateTime)" />
+    <x:Property Name="in_RunId" Type="InArgument(x:String)" />
+    <x:Property Name="in_HorizonDays" Type="InArgument(x:Int32)" />
+    <x:Property Name="in_MaxLeadTimeDays" Type="InArgument(jn:JToken)" />
+    <x:Property Name="in_PriceIncreaseReviewPct" Type="InArgument(x:String)" />
+    <x:Property Name="in_Spent" Type="InArgument(x:Decimal)" />
+    <x:Property Name="in_BudgetRon" Type="InArgument(x:Decimal)" />
+    <x:Property Name="out_Outcome" Type="OutArgument(x:String)" />
+    <x:Property Name="out_ReasonCodes" Type="OutArgument(s:String[])" />
+    <x:Property Name="out_SupplierId" Type="OutArgument(x:String)" />
+    <x:Property Name="out_Quantity" Type="OutArgument(x:Int32)" />
+    <x:Property Name="out_UnitPrice" Type="OutArgument(x:String)" />
+    <x:Property Name="out_Currency" Type="OutArgument(x:String)" />
+    <x:Property Name="out_TotalCostRon" Type="OutArgument(x:String)" />
+    <x:Property Name="out_IsOrderCandidate" Type="OutArgument(x:Boolean)" />
+  </x:Members>
+  <TextExpression.NamespacesForImplementation>
+    <sco:Collection x:TypeArguments="x:String">
+      <x:String>System</x:String>
+      <x:String>System.Linq</x:String>
+      <x:String>System.Collections.Generic</x:String>
+      <x:String>System.Globalization</x:String>
+      <x:String>Newtonsoft.Json</x:String>
+      <x:String>Newtonsoft.Json.Linq</x:String>
+    </sco:Collection>
+  </TextExpression.NamespacesForImplementation>
+  <TextExpression.ReferencesForImplementation>
+    <sco:Collection x:TypeArguments="AssemblyReference">
+      <AssemblyReference>Microsoft.CSharp</AssemblyReference>
+      <AssemblyReference>System.Activities</AssemblyReference>
+      <AssemblyReference>System.Private.CoreLib</AssemblyReference>
+      <AssemblyReference>mscorlib</AssemblyReference>
+      <AssemblyReference>System</AssemblyReference>
+      <AssemblyReference>System.Core</AssemblyReference>
+      <AssemblyReference>System.Linq</AssemblyReference>
+      <AssemblyReference>System.Collections</AssemblyReference>
+      <AssemblyReference>Newtonsoft.Json</AssemblyReference>
+      <AssemblyReference>UiPath.System.Activities</AssemblyReference>
+    </sco:Collection>
+  </TextExpression.ReferencesForImplementation>
+  <Sequence DisplayName="ProcessItem: decizia unui articol (C-R01..C-R09)" sap2010:WorkflowViewState.IdRef="Sequence_1">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:String" Name="sku" />
+      <Variable x:TypeArguments="jn:JToken" Name="stockForSku" />
+      <Variable x:TypeArguments="jn:JToken" Name="demandForSku" />
+      <Variable x:TypeArguments="x:Boolean" Name="stop1" Default="False" />
+      <Variable x:TypeArguments="x:String" Name="reasonCode1" Default="" />
+      <Variable x:TypeArguments="x:Int32" Name="position" Default="0" />
+      <Variable x:TypeArguments="x:Int32" Name="reorderPoint" Default="0" />
+      <Variable x:TypeArguments="x:Boolean" Name="stop2" Default="False" />
+      <Variable x:TypeArguments="x:String" Name="reasonCode2" Default="" />
+      <Variable x:TypeArguments="x:Int32" Name="offersStatus" Default="0" />
+      <Variable x:TypeArguments="x:String" Name="offersBody" Default="" />
+      <Variable x:TypeArguments="jn:JToken" Name="offersJson" />
+      <Variable x:TypeArguments="x:Boolean" Name="offersFailed" Default="False" />
+      <Variable x:TypeArguments="jn:JArray" Name="offers" />
+      <Variable x:TypeArguments="x:Boolean" Name="hasEligible" Default="False" />
+      <Variable x:TypeArguments="x:String" Name="chosenSupplierId" />
+      <Variable x:TypeArguments="x:Int32" Name="chosenQty" Default="0" />
+      <Variable x:TypeArguments="x:String" Name="chosenUnitPrice" Default="" />
+      <Variable x:TypeArguments="x:String" Name="chosenCurrency" Default="" />
+      <Variable x:TypeArguments="x:String" Name="chosenTotalCostRon" Default="" />
+      <Variable x:TypeArguments="x:Boolean" Name="priceReview" Default="False" />
+      <Variable x:TypeArguments="x:Boolean" Name="budgetExceeded" Default="False" />
+    </Sequence.Variables>
+    <Assign DisplayName="sku = item.sku" sap2010:WorkflowViewState.IdRef="Assign_1">
+      <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_1">sku</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_1">in_Item.Value&lt;string&gt;("sku")</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="stockForSku = inregistrarea de stoc a articolului (null daca nu exista)" sap2010:WorkflowViewState.IdRef="Assign_43">
+      <Assign.To><OutArgument x:TypeArguments="jn:JToken"><CSharpReference x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpReference`1_2">stockForSku</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="jn:JToken"><CSharpValue x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_2">in_StockArray.OfType&lt;JObject&gt;().FirstOrDefault(s =&gt; s.Value&lt;string&gt;("sku") == sku)</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <Assign DisplayName="demandForSku = inregistrarea de cerere a articolului (null daca nu exista)" sap2010:WorkflowViewState.IdRef="Assign_44">
+      <Assign.To><OutArgument x:TypeArguments="jn:JToken"><CSharpReference x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpReference`1_3">demandForSku</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="jn:JToken"><CSharpValue x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_3">in_DemandArray.OfType&lt;JObject&gt;().FirstOrDefault(d =&gt; d.Value&lt;string&gt;("sku") == sku)</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <ui:InvokeWorkflowFile DisplayName="C-R01: discontinued?" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_1" WorkflowFileName="Rules\C_R01_Discontinued.xaml" UnSafe="False">
+      <ui:InvokeWorkflowFile.Arguments>
+        <InArgument x:TypeArguments="jn:JToken" x:Key="in_Item"><CSharpValue x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_4">in_Item</CSharpValue></InArgument>
+        <OutArgument x:TypeArguments="x:Boolean" x:Key="out_Stop"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_4">stop1</CSharpReference></OutArgument>
+        <OutArgument x:TypeArguments="x:String" x:Key="out_ReasonCode"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_5">reasonCode1</CSharpReference></OutArgument>
+      </ui:InvokeWorkflowFile.Arguments>
+    </ui:InvokeWorkflowFile>
+    <If DisplayName="C-R01: oprire (discontinued)?" sap2010:WorkflowViewState.IdRef="If_1">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_5">stop1</CSharpValue></InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence DisplayName="Then: NO_ACTION / ITEM_DISCONTINUED" sap2010:WorkflowViewState.IdRef="Sequence_2">
+          <Assign DisplayName="out_Outcome" sap2010:WorkflowViewState.IdRef="Assign_2">
+            <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_6">out_Outcome</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_6">"NO_ACTION"</CSharpValue></InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="out_ReasonCodes" sap2010:WorkflowViewState.IdRef="Assign_3">
+            <Assign.To><OutArgument x:TypeArguments="s:String[]"><CSharpReference x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpReference`1_7">out_ReasonCodes</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="s:String[]"><CSharpValue x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpValue`1_7">new string[] { "ITEM_DISCONTINUED" }</CSharpValue></InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="out_IsOrderCandidate" sap2010:WorkflowViewState.IdRef="Assign_4">
+            <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_8">out_IsOrderCandidate</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:Boolean">False</InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="out_SupplierId" sap2010:WorkflowViewState.IdRef="Assign_5">
+            <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_9">out_SupplierId</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_8">null</CSharpValue></InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="out_Quantity" sap2010:WorkflowViewState.IdRef="Assign_6">
+            <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_10">out_Quantity</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:Int32">0</InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="out_UnitPrice" sap2010:WorkflowViewState.IdRef="Assign_7">
+            <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_11">out_UnitPrice</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_9">""</CSharpValue></InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="out_Currency" sap2010:WorkflowViewState.IdRef="Assign_8">
+            <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_12">out_Currency</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_10">""</CSharpValue></InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="out_TotalCostRon" sap2010:WorkflowViewState.IdRef="Assign_9">
+            <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_13">out_TotalCostRon</CSharpReference></OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_11">""</CSharpValue></InArgument></Assign.Value>
+          </Assign>
+        </Sequence>
+      </If.Then>
+      <If.Else>
+        <Sequence DisplayName="Else: continua evaluarea" sap2010:WorkflowViewState.IdRef="Sequence_3">
+          <ui:InvokeWorkflowFile DisplayName="C-R02/C-R03: pozitie si punct de reaprovizionare" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_2" WorkflowFileName="Rules\C_R02_R03_PositionAndReorderPoint.xaml" UnSafe="False">
+            <ui:InvokeWorkflowFile.Arguments>
+              <InArgument x:TypeArguments="jn:JToken" x:Key="in_Item"><CSharpValue x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_12">in_Item</CSharpValue></InArgument>
+              <InArgument x:TypeArguments="jn:JToken" x:Key="in_Stock"><CSharpValue x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_13">stockForSku</CSharpValue></InArgument>
+              <InArgument x:TypeArguments="jn:JToken" x:Key="in_Demand"><CSharpValue x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_14">demandForSku</CSharpValue></InArgument>
+              <InArgument x:TypeArguments="jn:JArray" x:Key="in_AllPurchaseOrders"><CSharpValue x:TypeArguments="jn:JArray" sap2010:WorkflowViewState.IdRef="CSharpValue`1_15">in_AllPurchaseOrders</CSharpValue></InArgument>
+              <InArgument x:TypeArguments="s:DateTime" x:Key="in_BusinessDay"><CSharpValue x:TypeArguments="s:DateTime" sap2010:WorkflowViewState.IdRef="CSharpValue`1_16">in_BusinessDay</CSharpValue></InArgument>
+              <InArgument x:TypeArguments="x:Int32" x:Key="in_HorizonDays"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_17">in_HorizonDays</CSharpValue></InArgument>
+              <InArgument x:TypeArguments="x:String" x:Key="in_RunId"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_18">in_RunId</CSharpValue></InArgument>
+              <OutArgument x:TypeArguments="x:Int32" x:Key="out_Position"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_14">position</CSharpReference></OutArgument>
+              <OutArgument x:TypeArguments="x:Int32" x:Key="out_ReorderPoint"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_15">reorderPoint</CSharpReference></OutArgument>
+              <OutArgument x:TypeArguments="x:Boolean" x:Key="out_Stop"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_16">stop2</CSharpReference></OutArgument>
+              <OutArgument x:TypeArguments="x:String" x:Key="out_ReasonCode"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_17">reasonCode2</CSharpReference></OutArgument>
+            </ui:InvokeWorkflowFile.Arguments>
+          </ui:InvokeWorkflowFile>
+          <If DisplayName="C-R03: oprire (peste punctul de reaprovizionare)?" sap2010:WorkflowViewState.IdRef="If_2">
+            <If.Condition>
+              <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_19">stop2</CSharpValue></InArgument>
+            </If.Condition>
+            <If.Then>
+              <Sequence DisplayName="Then: NO_ACTION / ABOVE_REORDER_POINT" sap2010:WorkflowViewState.IdRef="Sequence_4">
+                <Assign DisplayName="out_Outcome" sap2010:WorkflowViewState.IdRef="Assign_10">
+                  <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_18">out_Outcome</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_20">"NO_ACTION"</CSharpValue></InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_ReasonCodes" sap2010:WorkflowViewState.IdRef="Assign_11">
+                  <Assign.To><OutArgument x:TypeArguments="s:String[]"><CSharpReference x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpReference`1_19">out_ReasonCodes</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="s:String[]"><CSharpValue x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpValue`1_21">new string[] { "ABOVE_REORDER_POINT" }</CSharpValue></InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_IsOrderCandidate" sap2010:WorkflowViewState.IdRef="Assign_12">
+                  <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_20">out_IsOrderCandidate</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:Boolean">False</InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_SupplierId" sap2010:WorkflowViewState.IdRef="Assign_13">
+                  <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_21">out_SupplierId</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_22">null</CSharpValue></InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_Quantity" sap2010:WorkflowViewState.IdRef="Assign_14">
+                  <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_22">out_Quantity</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:Int32">0</InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_UnitPrice" sap2010:WorkflowViewState.IdRef="Assign_15">
+                  <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_23">out_UnitPrice</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_23">""</CSharpValue></InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_Currency" sap2010:WorkflowViewState.IdRef="Assign_16">
+                  <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_24">out_Currency</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_24">""</CSharpValue></InArgument></Assign.Value>
+                </Assign>
+                <Assign DisplayName="out_TotalCostRon" sap2010:WorkflowViewState.IdRef="Assign_17">
+                  <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_25">out_TotalCostRon</CSharpReference></OutArgument></Assign.To>
+                  <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_25">""</CSharpValue></InArgument></Assign.Value>
+                </Assign>
+              </Sequence>
+            </If.Then>
+            <If.Else>
+              <Sequence DisplayName="Else: citeste ofertele si alege" sap2010:WorkflowViewState.IdRef="Sequence_5">
+                <ui:InvokeWorkflowFile DisplayName="GET /offers?sku=" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_3" WorkflowFileName="HubRequest.xaml" UnSafe="False">
+                  <ui:InvokeWorkflowFile.Arguments>
+                    <InArgument x:TypeArguments="x:String" x:Key="in_Method">GET</InArgument>
+                    <InArgument x:TypeArguments="x:String" x:Key="in_Url"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_26">in_BaseUrl.TrimEnd('/') + "/offers?sku=" + Uri.EscapeDataString(sku)</CSharpValue></InArgument>
+                    <InArgument x:TypeArguments="x:String" x:Key="in_Body"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_27">string.Empty</CSharpValue></InArgument>
+                    <InArgument x:TypeArguments="x:String" x:Key="in_IdempotencyKey"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_28">string.Empty</CSharpValue></InArgument>
+                    <OutArgument x:TypeArguments="x:Int32" x:Key="out_StatusCode"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_26">offersStatus</CSharpReference></OutArgument>
+                    <OutArgument x:TypeArguments="x:String" x:Key="out_Body"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_27">offersBody</CSharpReference></OutArgument>
+                    <OutArgument x:TypeArguments="jn:JToken" x:Key="out_Json"><CSharpReference x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpReference`1_28">offersJson</CSharpReference></OutArgument>
+                    <OutArgument x:TypeArguments="x:Boolean" x:Key="out_Failed"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_29">offersFailed</CSharpReference></OutArgument>
+                  </ui:InvokeWorkflowFile.Arguments>
+                </ui:InvokeWorkflowFile>
+                <If DisplayName="GET /offers a esuat (eroare de infrastructura, nu de business)?" sap2010:WorkflowViewState.IdRef="If_3">
+                  <If.Condition>
+                    <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_29">offersFailed || offersStatus != 200</CSharpValue></InArgument>
+                  </If.Condition>
+                  <If.Then>
+                    <Sequence DisplayName="Then: opresc robotul" sap2010:WorkflowViewState.IdRef="Sequence_6">
+                      <Throw DisplayName="Opresc robotul: GET /offers" sap2010:WorkflowViewState.IdRef="Throw_1">
+                        <Throw.Exception>
+                          <InArgument x:TypeArguments="s:Exception"><CSharpValue x:TypeArguments="s:Exception" sap2010:WorkflowViewState.IdRef="CSharpValue`1_30">new Exception("GET /offers a esuat pentru sku " + sku + ": " + offersStatus.ToString() + " " + offersBody)</CSharpValue></InArgument>
+                        </Throw.Exception>
+                      </Throw>
+                    </Sequence>
+                  </If.Then>
+                  <If.Else>
+                    <Sequence DisplayName="Else: alege oferta" sap2010:WorkflowViewState.IdRef="Sequence_7">
+                      <Assign DisplayName="offers = raspunsul ca JArray (gol daca lipseste)" sap2010:WorkflowViewState.IdRef="Assign_18">
+                        <Assign.To><OutArgument x:TypeArguments="jn:JArray"><CSharpReference x:TypeArguments="jn:JArray" sap2010:WorkflowViewState.IdRef="CSharpReference`1_30">offers</CSharpReference></OutArgument></Assign.To>
+                        <Assign.Value><InArgument x:TypeArguments="jn:JArray"><CSharpValue x:TypeArguments="jn:JArray" sap2010:WorkflowViewState.IdRef="CSharpValue`1_31">offersJson as JArray ?? new JArray()</CSharpValue></InArgument></Assign.Value>
+                      </Assign>
+                      <ui:InvokeWorkflowFile DisplayName="C-R04/05/06/07: alegerea ofertei" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_4" WorkflowFileName="Rules\C_R04_R05_R06_R07_SelectOffer.xaml" UnSafe="False">
+                        <ui:InvokeWorkflowFile.Arguments>
+                          <InArgument x:TypeArguments="jn:JToken" x:Key="in_Item"><CSharpValue x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_32">in_Item</CSharpValue></InArgument>
+                          <InArgument x:TypeArguments="x:Int32" x:Key="in_Position"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_33">position</CSharpValue></InArgument>
+                          <InArgument x:TypeArguments="jn:JArray" x:Key="in_Offers"><CSharpValue x:TypeArguments="jn:JArray" sap2010:WorkflowViewState.IdRef="CSharpValue`1_34">offers</CSharpValue></InArgument>
+                          <InArgument x:TypeArguments="jn:JArray" x:Key="in_Suppliers"><CSharpValue x:TypeArguments="jn:JArray" sap2010:WorkflowViewState.IdRef="CSharpValue`1_35">in_Suppliers</CSharpValue></InArgument>
+                          <InArgument x:TypeArguments="jn:JArray" x:Key="in_FxRates"><CSharpValue x:TypeArguments="jn:JArray" sap2010:WorkflowViewState.IdRef="CSharpValue`1_36">in_FxRates</CSharpValue></InArgument>
+                          <InArgument x:TypeArguments="x:String" x:Key="in_BusinessDate"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_37">in_BusinessDate</CSharpValue></InArgument>
+                          <InArgument x:TypeArguments="jn:JToken" x:Key="in_MaxLeadTimeDays"><CSharpValue x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_38">in_MaxLeadTimeDays</CSharpValue></InArgument>
+                          <OutArgument x:TypeArguments="x:Boolean" x:Key="out_HasEligibleOffer"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_31">hasEligible</CSharpReference></OutArgument>
+                          <OutArgument x:TypeArguments="x:String" x:Key="out_SupplierId"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_32">chosenSupplierId</CSharpReference></OutArgument>
+                          <OutArgument x:TypeArguments="x:Int32" x:Key="out_Quantity"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_33">chosenQty</CSharpReference></OutArgument>
+                          <OutArgument x:TypeArguments="x:String" x:Key="out_UnitPrice"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_34">chosenUnitPrice</CSharpReference></OutArgument>
+                          <OutArgument x:TypeArguments="x:String" x:Key="out_Currency"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_35">chosenCurrency</CSharpReference></OutArgument>
+                          <OutArgument x:TypeArguments="x:String" x:Key="out_TotalCostRon"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_36">chosenTotalCostRon</CSharpReference></OutArgument>
+                        </ui:InvokeWorkflowFile.Arguments>
+                      </ui:InvokeWorkflowFile>
+                      <If DisplayName="C-R05: nicio oferta eligibila?" sap2010:WorkflowViewState.IdRef="If_4">
+                        <If.Condition>
+                          <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_39">!hasEligible</CSharpValue></InArgument>
+                        </If.Condition>
+                        <If.Then>
+                          <Sequence DisplayName="Then: MANUAL_REVIEW / NO_ELIGIBLE_SUPPLIER" sap2010:WorkflowViewState.IdRef="Sequence_8">
+                            <Assign DisplayName="out_Outcome" sap2010:WorkflowViewState.IdRef="Assign_19">
+                              <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_37">out_Outcome</CSharpReference></OutArgument></Assign.To>
+                              <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_40">"MANUAL_REVIEW"</CSharpValue></InArgument></Assign.Value>
+                            </Assign>
+                            <Assign DisplayName="out_ReasonCodes" sap2010:WorkflowViewState.IdRef="Assign_20">
+                              <Assign.To><OutArgument x:TypeArguments="s:String[]"><CSharpReference x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpReference`1_38">out_ReasonCodes</CSharpReference></OutArgument></Assign.To>
+                              <Assign.Value><InArgument x:TypeArguments="s:String[]"><CSharpValue x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpValue`1_41">new string[] { "NO_ELIGIBLE_SUPPLIER" }</CSharpValue></InArgument></Assign.Value>
+                            </Assign>
+                            <Assign DisplayName="out_IsOrderCandidate" sap2010:WorkflowViewState.IdRef="Assign_21">
+                              <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_39">out_IsOrderCandidate</CSharpReference></OutArgument></Assign.To>
+                              <Assign.Value><InArgument x:TypeArguments="x:Boolean">False</InArgument></Assign.Value>
+                            </Assign>
+                            <Assign DisplayName="out_SupplierId" sap2010:WorkflowViewState.IdRef="Assign_22">
+                              <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_40">out_SupplierId</CSharpReference></OutArgument></Assign.To>
+                              <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_42">null</CSharpValue></InArgument></Assign.Value>
+                            </Assign>
+                            <Assign DisplayName="out_Quantity" sap2010:WorkflowViewState.IdRef="Assign_23">
+                              <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_41">out_Quantity</CSharpReference></OutArgument></Assign.To>
+                              <Assign.Value><InArgument x:TypeArguments="x:Int32">0</InArgument></Assign.Value>
+                            </Assign>
+                            <Assign DisplayName="out_UnitPrice" sap2010:WorkflowViewState.IdRef="Assign_24">
+                              <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_42">out_UnitPrice</CSharpReference></OutArgument></Assign.To>
+                              <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_43">""</CSharpValue></InArgument></Assign.Value>
+                            </Assign>
+                            <Assign DisplayName="out_Currency" sap2010:WorkflowViewState.IdRef="Assign_25">
+                              <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_43">out_Currency</CSharpReference></OutArgument></Assign.To>
+                              <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_44">""</CSharpValue></InArgument></Assign.Value>
+                            </Assign>
+                            <Assign DisplayName="out_TotalCostRon" sap2010:WorkflowViewState.IdRef="Assign_26">
+                              <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_44">out_TotalCostRon</CSharpReference></OutArgument></Assign.To>
+                              <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_45">""</CSharpValue></InArgument></Assign.Value>
+                            </Assign>
+                          </Sequence>
+                        </If.Then>
+                        <If.Else>
+                          <Sequence DisplayName="Else: C-R08/C-R09 pe oferta aleasa" sap2010:WorkflowViewState.IdRef="Sequence_9">
+                            <ui:InvokeWorkflowFile DisplayName="C-R08/C-R09: scumpire si buget" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_5" WorkflowFileName="Rules\C_R08_R09_PriceAndBudget.xaml" UnSafe="False">
+                              <ui:InvokeWorkflowFile.Arguments>
+                                <InArgument x:TypeArguments="jn:JToken" x:Key="in_Item"><CSharpValue x:TypeArguments="jn:JToken" sap2010:WorkflowViewState.IdRef="CSharpValue`1_46">in_Item</CSharpValue></InArgument>
+                                <InArgument x:TypeArguments="x:String" x:Key="in_UnitPrice"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_47">chosenUnitPrice</CSharpValue></InArgument>
+                                <InArgument x:TypeArguments="x:String" x:Key="in_Currency"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_48">chosenCurrency</CSharpValue></InArgument>
+                                <InArgument x:TypeArguments="x:String" x:Key="in_TotalCostRon"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_49">chosenTotalCostRon</CSharpValue></InArgument>
+                                <InArgument x:TypeArguments="jn:JArray" x:Key="in_FxRates"><CSharpValue x:TypeArguments="jn:JArray" sap2010:WorkflowViewState.IdRef="CSharpValue`1_50">in_FxRates</CSharpValue></InArgument>
+                                <InArgument x:TypeArguments="x:String" x:Key="in_BusinessDate"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_51">in_BusinessDate</CSharpValue></InArgument>
+                                <InArgument x:TypeArguments="x:String" x:Key="in_PriceIncreaseReviewPct"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_52">in_PriceIncreaseReviewPct</CSharpValue></InArgument>
+                                <InArgument x:TypeArguments="x:Decimal" x:Key="in_Spent"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_53">in_Spent</CSharpValue></InArgument>
+                                <InArgument x:TypeArguments="x:Decimal" x:Key="in_BudgetRon"><CSharpValue x:TypeArguments="x:Decimal" sap2010:WorkflowViewState.IdRef="CSharpValue`1_54">in_BudgetRon</CSharpValue></InArgument>
+                                <OutArgument x:TypeArguments="x:Boolean" x:Key="out_PriceIncreaseReview"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_45">priceReview</CSharpReference></OutArgument>
+                                <OutArgument x:TypeArguments="x:Boolean" x:Key="out_BudgetExceeded"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_46">budgetExceeded</CSharpReference></OutArgument>
+                              </ui:InvokeWorkflowFile.Arguments>
+                            </ui:InvokeWorkflowFile>
+                            <If DisplayName="C-R08 si/sau C-R09 au picat?" sap2010:WorkflowViewState.IdRef="If_5">
+                              <If.Condition>
+                                <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_55">priceReview || budgetExceeded</CSharpValue></InArgument>
+                              </If.Condition>
+                              <If.Then>
+                                <Sequence DisplayName="Then: MANUAL_REVIEW (oferta aleasa, po_number null)" sap2010:WorkflowViewState.IdRef="Sequence_10">
+                                  <Assign DisplayName="out_Outcome" sap2010:WorkflowViewState.IdRef="Assign_27">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_47">out_Outcome</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_56">"MANUAL_REVIEW"</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_ReasonCodes (PRICE_INCREASE_REVIEW si/sau BUDGET_EXCEEDED)" sap2010:WorkflowViewState.IdRef="Assign_28">
+                                    <Assign.To><OutArgument x:TypeArguments="s:String[]"><CSharpReference x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpReference`1_48">out_ReasonCodes</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="s:String[]"><CSharpValue x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpValue`1_57">priceReview &amp;&amp; budgetExceeded ? new string[] { "PRICE_INCREASE_REVIEW", "BUDGET_EXCEEDED" } : priceReview ? new string[] { "PRICE_INCREASE_REVIEW" } : new string[] { "BUDGET_EXCEEDED" }</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_IsOrderCandidate" sap2010:WorkflowViewState.IdRef="Assign_29">
+                                    <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_49">out_IsOrderCandidate</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:Boolean">False</InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_SupplierId (oferta aleasa se pastreaza)" sap2010:WorkflowViewState.IdRef="Assign_30">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_50">out_SupplierId</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_58">chosenSupplierId</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_Quantity" sap2010:WorkflowViewState.IdRef="Assign_31">
+                                    <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_51">out_Quantity</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_59">chosenQty</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_UnitPrice" sap2010:WorkflowViewState.IdRef="Assign_32">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_52">out_UnitPrice</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_60">chosenUnitPrice</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_Currency" sap2010:WorkflowViewState.IdRef="Assign_33">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_53">out_Currency</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_61">chosenCurrency</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_TotalCostRon" sap2010:WorkflowViewState.IdRef="Assign_34">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_54">out_TotalCostRon</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_62">chosenTotalCostRon</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                </Sequence>
+                              </If.Then>
+                              <If.Else>
+                                <Sequence DisplayName="Else: ORDER_CREATED (tentativ, candidat la comanda)" sap2010:WorkflowViewState.IdRef="Sequence_11">
+                                  <Assign DisplayName="out_Outcome" sap2010:WorkflowViewState.IdRef="Assign_35">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_55">out_Outcome</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_63">"ORDER_CREATED"</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_ReasonCodes (gol)" sap2010:WorkflowViewState.IdRef="Assign_36">
+                                    <Assign.To><OutArgument x:TypeArguments="s:String[]"><CSharpReference x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpReference`1_56">out_ReasonCodes</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="s:String[]"><CSharpValue x:TypeArguments="s:String[]" sap2010:WorkflowViewState.IdRef="CSharpValue`1_64">new string[0]</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_IsOrderCandidate" sap2010:WorkflowViewState.IdRef="Assign_37">
+                                    <Assign.To><OutArgument x:TypeArguments="x:Boolean"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_57">out_IsOrderCandidate</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:Boolean">True</InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_SupplierId" sap2010:WorkflowViewState.IdRef="Assign_38">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_58">out_SupplierId</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_65">chosenSupplierId</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_Quantity" sap2010:WorkflowViewState.IdRef="Assign_39">
+                                    <Assign.To><OutArgument x:TypeArguments="x:Int32"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_59">out_Quantity</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:Int32"><CSharpValue x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpValue`1_66">chosenQty</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_UnitPrice" sap2010:WorkflowViewState.IdRef="Assign_40">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_60">out_UnitPrice</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_67">chosenUnitPrice</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_Currency" sap2010:WorkflowViewState.IdRef="Assign_41">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_61">out_Currency</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_68">chosenCurrency</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                  <Assign DisplayName="out_TotalCostRon" sap2010:WorkflowViewState.IdRef="Assign_42">
+                                    <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_62">out_TotalCostRon</CSharpReference></OutArgument></Assign.To>
+                                    <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_69">chosenTotalCostRon</CSharpValue></InArgument></Assign.Value>
+                                  </Assign>
+                                </Sequence>
+                              </If.Else>
+                            </If>
+                          </Sequence>
+                        </If.Else>
+                      </If>
+                    </Sequence>
+                  </If.Else>
+                </If>
+              </Sequence>
+            </If.Else>
+          </If>
+        </Sequence>
+      </If.Else>
+    </If>
+  </Sequence>
+</Activity>

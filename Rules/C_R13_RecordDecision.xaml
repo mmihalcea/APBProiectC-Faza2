@@ -1,0 +1,108 @@
+<Activity mc:Ignorable="sap sap2010" x:Class="C_R13_RecordDecision" sap2010:ExpressionActivityEditor.ExpressionActivityEditor="C#" sap2010:WorkflowViewState.IdRef="ActivityBuilder_1"
+xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+xmlns:jn="clr-namespace:Newtonsoft.Json.Linq;assembly=Newtonsoft.Json"
+xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+xmlns:s="clr-namespace:System;assembly=System.Private.CoreLib"
+xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+xmlns:sco="clr-namespace:System.Collections.ObjectModel;assembly=mscorlib"
+xmlns:ui="http://schemas.uipath.com/workflow/activities"
+xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    C-R13: POST /replenishment-decisions, exact o decizie pentru fiecare articol, cheia
+      de idempotenta {sku}:decision. Camp. trimise doar cele definite (null-urile pot lipsi).
+    Apelat DUPA C-R10/C-R12 (po_number si outcome finale sunt deja cunoscute).
+  -->
+  <x:Members>
+    <x:Property Name="in_BaseUrl" Type="InArgument(x:String)" />
+    <x:Property Name="in_Sku" Type="InArgument(x:String)" />
+    <x:Property Name="in_Outcome" Type="InArgument(x:String)" />
+    <x:Property Name="in_ReasonCodes" Type="InArgument(s:String[])" />
+    <x:Property Name="in_SupplierId" Type="InArgument(x:String)" />
+    <x:Property Name="in_Quantity" Type="InArgument(x:Int32)" />
+    <x:Property Name="in_HasOrderFields" Type="InArgument(x:Boolean)" />
+    <x:Property Name="in_UnitPrice" Type="InArgument(x:String)" />
+    <x:Property Name="in_Currency" Type="InArgument(x:String)" />
+    <x:Property Name="in_TotalCostRon" Type="InArgument(x:String)" />
+    <x:Property Name="in_PoNumber" Type="InArgument(x:String)" />
+  </x:Members>
+  <TextExpression.NamespacesForImplementation>
+    <sco:Collection x:TypeArguments="x:String">
+      <x:String>System</x:String>
+      <x:String>System.Linq</x:String>
+      <x:String>System.Collections.Generic</x:String>
+      <x:String>System.Globalization</x:String>
+      <x:String>Newtonsoft.Json</x:String>
+      <x:String>Newtonsoft.Json.Linq</x:String>
+    </sco:Collection>
+  </TextExpression.NamespacesForImplementation>
+  <TextExpression.ReferencesForImplementation>
+    <sco:Collection x:TypeArguments="AssemblyReference">
+      <AssemblyReference>Microsoft.CSharp</AssemblyReference>
+      <AssemblyReference>System.Activities</AssemblyReference>
+      <AssemblyReference>System.Private.CoreLib</AssemblyReference>
+      <AssemblyReference>mscorlib</AssemblyReference>
+      <AssemblyReference>System</AssemblyReference>
+      <AssemblyReference>System.Core</AssemblyReference>
+      <AssemblyReference>System.Linq</AssemblyReference>
+      <AssemblyReference>System.Collections</AssemblyReference>
+      <AssemblyReference>Newtonsoft.Json</AssemblyReference>
+      <AssemblyReference>UiPath.System.Activities</AssemblyReference>
+    </sco:Collection>
+  </TextExpression.ReferencesForImplementation>
+  <Sequence DisplayName="C-R13: inregistreaza decizia unui articol" sap2010:WorkflowViewState.IdRef="Sequence_1">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="jn:JObject" Name="body" />
+      <Variable x:TypeArguments="x:String" Name="idemKey" />
+      <Variable x:TypeArguments="x:Int32" Name="status" Default="0" />
+      <Variable x:TypeArguments="x:String" Name="respBody" Default="" />
+      <Variable x:TypeArguments="x:Boolean" Name="failed" Default="False" />
+    </Sequence.Variables>
+    <Assign DisplayName="Corpul cererii: sku, outcome, reason_codes si (daca e cazul) campurile de comanda" sap2010:WorkflowViewState.IdRef="Assign_1">
+      <Assign.To><OutArgument x:TypeArguments="jn:JObject"><CSharpReference x:TypeArguments="jn:JObject" sap2010:WorkflowViewState.IdRef="CSharpReference`1_1">body</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="jn:JObject">
+          <CSharpValue x:TypeArguments="jn:JObject" sap2010:WorkflowViewState.IdRef="CSharpValue`1_1">new JObject(
+    new JProperty("sku", in_Sku),
+    new JProperty("outcome", in_Outcome),
+    new JProperty("reason_codes", new JArray(in_ReasonCodes)),
+    new JProperty("supplier_id", in_HasOrderFields ? in_SupplierId : null),
+    new JProperty("quantity", in_HasOrderFields ? (object)in_Quantity : null),
+    new JProperty("unit_price", in_HasOrderFields ? in_UnitPrice : null),
+    new JProperty("currency", in_HasOrderFields ? in_Currency : null),
+    new JProperty("total_cost_ron", in_HasOrderFields ? in_TotalCostRon : null),
+    new JProperty("po_number", in_PoNumber))</CSharpValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+    <Assign DisplayName="Cheia de idempotenta: {sku}:decision" sap2010:WorkflowViewState.IdRef="Assign_2">
+      <Assign.To><OutArgument x:TypeArguments="x:String"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_2">idemKey</CSharpReference></OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_2">in_Sku + ":decision"</CSharpValue></InArgument></Assign.Value>
+    </Assign>
+    <ui:InvokeWorkflowFile DisplayName="POST /replenishment-decisions" sap2010:WorkflowViewState.IdRef="InvokeWorkflowFile_1" WorkflowFileName="HubRequest.xaml" UnSafe="False">
+      <ui:InvokeWorkflowFile.Arguments>
+        <InArgument x:TypeArguments="x:String" x:Key="in_Method">POST</InArgument>
+        <InArgument x:TypeArguments="x:String" x:Key="in_Url"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_3">in_BaseUrl.TrimEnd('/') + "/replenishment-decisions"</CSharpValue></InArgument>
+        <InArgument x:TypeArguments="x:String" x:Key="in_Body"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_4">body.ToString(Formatting.None)</CSharpValue></InArgument>
+        <InArgument x:TypeArguments="x:String" x:Key="in_IdempotencyKey"><CSharpValue x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpValue`1_5">idemKey</CSharpValue></InArgument>
+        <OutArgument x:TypeArguments="x:Int32" x:Key="out_StatusCode"><CSharpReference x:TypeArguments="x:Int32" sap2010:WorkflowViewState.IdRef="CSharpReference`1_3">status</CSharpReference></OutArgument>
+        <OutArgument x:TypeArguments="x:String" x:Key="out_Body"><CSharpReference x:TypeArguments="x:String" sap2010:WorkflowViewState.IdRef="CSharpReference`1_4">respBody</CSharpReference></OutArgument>
+        <OutArgument x:TypeArguments="x:Boolean" x:Key="out_Failed"><CSharpReference x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpReference`1_5">failed</CSharpReference></OutArgument>
+      </ui:InvokeWorkflowFile.Arguments>
+    </ui:InvokeWorkflowFile>
+    <If DisplayName="201: decizia s-a inregistrat?" sap2010:WorkflowViewState.IdRef="If_1">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean"><CSharpValue x:TypeArguments="x:Boolean" sap2010:WorkflowViewState.IdRef="CSharpValue`1_6">status != 201</CSharpValue></InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence DisplayName="Then: opresc robotul (nu inventez un rezultat de business)" sap2010:WorkflowViewState.IdRef="Sequence_2">
+          <Throw DisplayName="Opresc robotul: POST /replenishment-decisions" sap2010:WorkflowViewState.IdRef="Throw_1">
+            <Throw.Exception>
+              <InArgument x:TypeArguments="s:Exception"><CSharpValue x:TypeArguments="s:Exception" sap2010:WorkflowViewState.IdRef="CSharpValue`1_7">new Exception("POST /replenishment-decisions a esuat pentru sku " + in_Sku + ": " + status.ToString() + " " + respBody)</CSharpValue></InArgument>
+            </Throw.Exception>
+          </Throw>
+        </Sequence>
+      </If.Then>
+    </If>
+  </Sequence>
+</Activity>
