@@ -166,7 +166,6 @@ comportament).
 - **Testare**: `python bpa_runner.py --project C --suite change-request --change-request CR-2`
   (din `Instrumente/Instrumente`), cu solutia dupa `--` sau cu `--manual`.
 
-## Logul unei rulari publice
+## Logurile rularilor
 
-A se adauga in repository (`log-public.txt` sau similar) logul complet al unei rulari
-`--suite public`, cu `run_id`-ul afisat de runner.
+Logurile rularilor se gasesc in fisierele cu prefixul `run_`
